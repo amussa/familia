@@ -13,7 +13,11 @@ export function useGraphMutation<V, R extends { graph: TreeGraph }>(treeId: stri
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: (r) => qc.setQueryData(["tree", treeId], r.graph),
+    onSuccess: (r) => {
+      qc.setQueryData(["tree", treeId], r.graph);
+      qc.invalidateQueries({ queryKey: ["history"] });
+      qc.invalidateQueries({ queryKey: ["activity", treeId] });
+    },
   });
 }
 

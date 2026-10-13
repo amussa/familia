@@ -1,9 +1,12 @@
 import { fullName, lifeSpan, type Person, type Relation, type TreeGraph } from "@familia/shared";
-import { Camera, MapPin, Pencil, Plus, Star, Trash2, Unlink, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Camera, ChevronDown, History, MapPin, Pencil, Plus, Star, Trash2, Unlink, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { Button, ErrorText } from "../components/ui";
+import { HistoryList } from "../components/History";
+import { Button, ErrorText, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { formatDate } from "../lib/dates";
+import { formatWhen } from "../lib/history";
 import { relatives } from "../lib/relations";
 import { useGraphMutation } from "./dialogs";
 import { Avatar } from "./nodes";
@@ -27,6 +30,10 @@ export function PersonPanel({
   const treeId = graph.tree.id;
   const rel = relatives(graph, person.id);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const history = useQuery({ queryKey: ["history", person.id], queryFn: () => api.personHistory(person.id) });
+  // o histórico vem do mais recente para o mais antigo: a criação é o último registo
+  const created = history.data?.filter((e) => e.action === "person.create" && e.personId === person.id).at(-1);
 
   const update = useGraphMutation(treeId, (v: Parameters<typeof api.updatePerson>[1]) => api.updatePerson(person.id, v));
   const photo = useGraphMutation(treeId, (f: File) => api.uploadPhoto(person.id, f));
@@ -79,6 +86,11 @@ export function PersonPanel({
           <div>
             <h2 className="text-xl font-semibold leading-tight">{fullName(person)}</h2>
             <p className="text-sm text-muted">{lifeSpan(person)}</p>
+            {created && (
+              <p className="text-xs text-muted/90 mt-1">
+                Adicionada por {created.userName.replace(/\s+/g, " ")} · {formatWhen(created.createdAt)}
+              </p>
+            )}
           </div>
         </div>
 
@@ -153,6 +165,27 @@ export function PersonPanel({
         />
         <Group title="Filhos" people={rel.children} onSelect={onSelect} onAdd={canEdit ? () => onAdd("child") : undefined} />
         <Group title="Irmãos" people={rel.siblings} onSelect={onSelect} onAdd={canEdit ? () => onAdd("sibling") : undefined} />
+
+        <section className="border-t border-line pt-3">
+          <button
+            onClick={() => setShowHistory((v) => !v)}
+            className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted cursor-pointer py-1"
+          >
+            <span className="flex items-center gap-1.5">
+              <History size={14} /> Histórico {history.data ? `(${history.data.length})` : ""}
+            </span>
+            <ChevronDown size={15} className={cx("transition-transform", showHistory && "rotate-180")} />
+          </button>
+          {showHistory && (
+            <div className="mt-3">
+              {history.data ? (
+                <HistoryList entries={history.data} empty="Sem alterações registadas" />
+              ) : (
+                <p className="text-sm text-muted">A carregar…</p>
+              )}
+            </div>
+          )}
+        </section>
 
         <ErrorText error={error} />
 

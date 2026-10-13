@@ -8,6 +8,13 @@
       "when": 1791850238345,
       "tag": "0000_parched_quasar",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1791863831481,
+      "tag": "0001_audit_log",
+      "breakpoints": true
     }
   ]
 }

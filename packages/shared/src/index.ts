@@ -26,7 +26,8 @@ export const personInput = z.object({
 });
 export type PersonInput = z.input<typeof personInput>;
 
-export const personPatch = personInput.partial();
+// sem o valor por omissão do género: uma edição parcial não pode repor "unknown"
+export const personPatch = personInput.extend({ gender: z.enum(GENDERS) }).partial();
 export type PersonPatch = z.input<typeof personPatch>;
 
 /**
@@ -93,7 +94,7 @@ export interface Member {
   role: Role;
 }
 
-export function fullName(p: Pick<Person, "firstName" | "lastName">) {
+export function fullName(p: { firstName: string; lastName?: string | null }) {
   return [p.firstName, p.lastName].filter(Boolean).join(" ");
 }
 
@@ -124,4 +125,47 @@ export function passwordProblems(pw: string, email?: string) {
   const user = email?.split("@")[0]?.toLowerCase();
   if (user && user.length >= 4 && pw.toLowerCase().includes(user)) problems.push("Não pode conter o seu email");
   return problems;
+}
+
+// ---------- Histórico ----------
+
+export type AuditAction =
+  | "tree.create"
+  | "tree.rename"
+  | "person.create"
+  | "person.update"
+  | "person.delete"
+  | "person.photo"
+  | "person.photo.delete"
+  | "person.root"
+  | "relation.add"
+  | "relation.remove.parents"
+  | "relation.remove.partner"
+  | "member.join"
+  | "member.remove"
+  | "invite.create";
+
+export interface AuditEntry {
+  id: string;
+  userId: string | null;
+  userName: string;
+  action: AuditAction;
+  personId: string | null;
+  relatedPersonId: string | null;
+  meta: {
+    personName?: string;
+    relatedName?: string;
+    relation?: Relation;
+    changes?: Record<string, [unknown, unknown]>;
+    parents?: string[];
+    name?: string;
+    from?: string;
+    to?: string;
+    role?: Role;
+    memberName?: string;
+    /** registo reconstruído depois do facto (antes de o histórico existir) */
+    backfilled?: boolean;
+    note?: string;
+  };
+  createdAt: string;
 }

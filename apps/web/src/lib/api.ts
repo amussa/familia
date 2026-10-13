@@ -1,4 +1,5 @@
 import type {
+  AuditEntry,
   Member,
   PersonInput,
   PersonPatch,
@@ -52,6 +53,10 @@ export const api = {
     return req<WithGraph>("POST", `/persons/${id}/photo`, fd);
   },
   deletePhoto: (id: string) => req<WithGraph>("DELETE", `/persons/${id}/photo`),
+
+  activity: (treeId: string, before?: string) =>
+    req<AuditEntry[]>("GET", `/trees/${treeId}/activity?limit=50${before ? `&before=${encodeURIComponent(before)}` : ""}`),
+  personHistory: (id: string) => req<AuditEntry[]>("GET", `/persons/${id}/history`),
 
   members: (treeId: string) => req<Member[]>("GET", `/trees/${treeId}/members`),
   removeMember: (treeId: string, userId: string) => req("DELETE", `/trees/${treeId}/members/${userId}`),

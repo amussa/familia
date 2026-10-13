@@ -1,4 +1,4 @@
-import { boolean, index, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 const id = () => text("id").primaryKey().$defaultFn(() => crypto.randomUUID());
 const timestamps = {
@@ -147,4 +147,31 @@ export const unionChildren = pgTable(
       .references(() => persons.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.unionId, t.childId] }), uniqueIndex("union_children_child_uq").on(t.childId)],
+);
+
+/**
+ * Histórico de alterações. Nunca é apagado com as pessoas: guarda nomes em `meta`
+ * para continuar legível depois de alguém ser removido da árvore.
+ */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: id(),
+    treeId: text("tree_id")
+      .notNull()
+      .references(() => trees.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    userName: text("user_name").notNull(),
+    action: text("action").notNull(),
+    // pessoa principal afetada e, nas ligações, a outra pessoa (sem FK: as pessoas podem ser apagadas)
+    personId: text("person_id"),
+    relatedPersonId: text("related_person_id"),
+    meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("audit_tree_idx").on(t.treeId, t.createdAt),
+    index("audit_person_idx").on(t.personId),
+    index("audit_related_idx").on(t.relatedPersonId),
+  ],
 );

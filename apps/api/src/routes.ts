@@ -1,5 +1,15 @@
-import { inviteInput, personPatch, relationInput, treeInput, type Member, type TreeGraph, type TreeSummary } from "@familia/shared";
-import { and, eq, gt, or } from "drizzle-orm";
+import {
+  fullName,
+  inviteInput,
+  personPatch,
+  relationInput,
+  treeInput,
+  type AuditEntry,
+  type Member,
+  type TreeGraph,
+  type TreeSummary,
+} from "@familia/shared";
+import { and, desc, eq, gt, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { randomBytes } from "node:crypto";
@@ -9,7 +19,8 @@ import sharp from "sharp";
 import { z } from "zod";
 import { requireRole, requireUser, type AppEnv } from "./access";
 import { db } from "./db";
-import { invites, persons, treeMembers, trees, unionChildren, unions, user } from "./db/schema";
+import { audit, diff, namesOf, toEntry } from "./audit";
+import { auditLog, invites, persons, treeMembers, trees, unionChildren, unions, user } from "./db/schema";
 import { env } from "./env";
 import { applyRelation, badRequest, cleanupUnions, loadGraph } from "./graph";
 
@@ -50,6 +61,7 @@ export const api = new Hono<AppEnv>()
     const t = await db.transaction(async (tx) => {
       const [t] = await tx.insert(trees).values({ name, createdBy: c.var.user.id }).returning();
       await tx.insert(treeMembers).values({ treeId: t.id, userId: c.var.user.id, role: "owner" });
+      await audit(tx, { treeId: t.id, user: c.var.user, action: "tree.create", meta: { name } });
       return t;
     });
     return c.json({ id: t.id, name: t.name, role: "owner", rootPersonId: null } satisfies TreeSummary, 201);
@@ -64,7 +76,12 @@ export const api = new Hono<AppEnv>()
     const treeId = c.req.param("id");
     await requireRole(c.var.user.id, treeId, "owner");
     const { name } = parse(treeInput, await c.req.json());
-    await db.update(trees).set({ name }).where(eq(trees.id, treeId));
+    await db.transaction(async (tx) => {
+      const [before] = await tx.select({ name: trees.name }).from(trees).where(eq(trees.id, treeId));
+      if (before.name === name) return;
+      await tx.update(trees).set({ name }).where(eq(trees.id, treeId));
+      await audit(tx, { treeId, user: c.var.user, action: "tree.rename", meta: { from: before.name, to: name } });
+    });
     return c.json({ ok: true });
   })
 
@@ -74,9 +91,13 @@ export const api = new Hono<AppEnv>()
     const treeId = c.req.param("id");
     const role = await requireRole(c.var.user.id, treeId, "editor");
     const input = parse(personPatch.required({ firstName: true }), await c.req.json());
-    const [p] = await db.insert(persons).values({ ...input, treeId }).returning({ id: persons.id });
-    const [t] = await db.select().from(trees).where(eq(trees.id, treeId));
-    if (!t.rootPersonId) await db.update(trees).set({ rootPersonId: p.id }).where(eq(trees.id, treeId));
+    const p = await db.transaction(async (tx) => {
+      const [p] = await tx.insert(persons).values({ ...input, treeId }).returning({ id: persons.id });
+      const [t] = await tx.select().from(trees).where(eq(trees.id, treeId));
+      if (!t.rootPersonId) await tx.update(trees).set({ rootPersonId: p.id }).where(eq(trees.id, treeId));
+      await audit(tx, { treeId, user: c.var.user, action: "person.create", personId: p.id, meta: { personName: fullName(input) } });
+      return p;
+    });
     return c.json({ personId: p.id, graph: await graphResponse(treeId, role) }, 201);
   })
 
@@ -84,7 +105,20 @@ export const api = new Hono<AppEnv>()
     const treeId = c.req.param("id");
     const role = await requireRole(c.var.user.id, treeId, "editor");
     const input = parse(relationInput, await c.req.json());
-    const personId = await db.transaction((tx) => applyRelation(tx, treeId, input));
+    const personId = await db.transaction(async (tx) => {
+      const other = await applyRelation(tx, treeId, input);
+      const names = await namesOf(tx, [other, input.personId]);
+      await audit(tx, {
+        treeId,
+        user: c.var.user,
+        // pessoa nova já ligada, ou ligação entre duas pessoas que já existiam
+        action: input.existingId ? "relation.add" : "person.create",
+        personId: other,
+        relatedPersonId: input.personId,
+        meta: { relation: input.relation, personName: names[other], relatedName: names[input.personId] },
+      });
+      return other;
+    });
     return c.json({ personId, graph: await graphResponse(treeId, role) });
   })
 
@@ -92,7 +126,19 @@ export const api = new Hono<AppEnv>()
     const p = await personTree(c.req.param("id"));
     const role = await requireRole(c.var.user.id, p.treeId, "editor");
     const input = parse(personPatch, await c.req.json());
-    await db.update(persons).set(input).where(eq(persons.id, p.id));
+    const changes = diff(p, input);
+    if (Object.keys(changes).length) {
+      await db.transaction(async (tx) => {
+        await tx.update(persons).set(input).where(eq(persons.id, p.id));
+        await audit(tx, {
+          treeId: p.treeId,
+          user: c.var.user,
+          action: "person.update",
+          personId: p.id,
+          meta: { personName: fullName({ ...p, ...input }), changes },
+        });
+      });
+    }
     return c.json({ graph: await graphResponse(p.treeId, role) });
   })
 
@@ -100,6 +146,13 @@ export const api = new Hono<AppEnv>()
     const p = await personTree(c.req.param("id"));
     const role = await requireRole(c.var.user.id, p.treeId, "editor");
     await db.transaction(async (tx) => {
+      await audit(tx, {
+        treeId: p.treeId,
+        user: c.var.user,
+        action: "person.delete",
+        personId: p.id,
+        meta: { personName: fullName(p), changes: diff({}, p) },
+      });
       await tx.delete(persons).where(eq(persons.id, p.id));
       await cleanupUnions(tx, p.treeId);
       const [t] = await tx.select().from(trees).where(eq(trees.id, p.treeId));
@@ -117,8 +170,22 @@ export const api = new Hono<AppEnv>()
     const p = await personTree(c.req.param("id"));
     const role = await requireRole(c.var.user.id, p.treeId, "editor");
     await db.transaction(async (tx) => {
+      const [pu] = await tx
+        .select({ a: unions.partnerA, b: unions.partnerB })
+        .from(unionChildren)
+        .innerJoin(unions, eq(unions.id, unionChildren.unionId))
+        .where(eq(unionChildren.childId, p.id));
+      if (!pu) return;
+      const names = await namesOf(tx, [pu.a, pu.b]);
       await tx.delete(unionChildren).where(eq(unionChildren.childId, p.id));
       await cleanupUnions(tx, p.treeId);
+      await audit(tx, {
+        treeId: p.treeId,
+        user: c.var.user,
+        action: "relation.remove.parents",
+        personId: p.id,
+        meta: { personName: fullName(p), parents: Object.values(names) },
+      });
     });
     return c.json({ graph: await graphResponse(p.treeId, role) });
   })
@@ -143,6 +210,17 @@ export const api = new Hono<AppEnv>()
         await tx.update(unions).set(slot).where(eq(unions.id, u.id));
       }
       await cleanupUnions(tx, p.treeId);
+      if (rows.length) {
+        const names = await namesOf(tx, [other]);
+        await audit(tx, {
+          treeId: p.treeId,
+          user: c.var.user,
+          action: "relation.remove.partner",
+          personId: p.id,
+          relatedPersonId: other,
+          meta: { personName: fullName(p), relatedName: names[other] },
+        });
+      }
     });
     return c.json({ graph: await graphResponse(p.treeId, role) });
   })
@@ -153,6 +231,7 @@ export const api = new Hono<AppEnv>()
     const p = await personTree(c.req.param("personId"));
     if (p.treeId !== treeId) badRequest("Pessoa não pertence a esta árvore");
     await db.update(trees).set({ rootPersonId: p.id }).where(eq(trees.id, treeId));
+    await audit(db, { treeId, user: c.var.user, action: "person.root", personId: p.id, meta: { personName: fullName(p) } });
     return c.json({ graph: await graphResponse(treeId, role) });
   })
 
@@ -178,6 +257,7 @@ export const api = new Hono<AppEnv>()
     await mkdir(env.UPLOAD_DIR, { recursive: true });
     await writeFile(path.join(env.UPLOAD_DIR, name), out);
     await db.update(persons).set({ photoFile: name }).where(eq(persons.id, p.id));
+    await audit(db, { treeId: p.treeId, user: c.var.user, action: "person.photo", personId: p.id, meta: { personName: fullName(p) } });
     if (p.photoFile) await unlink(path.join(env.UPLOAD_DIR, p.photoFile)).catch(() => {});
     return c.json({ graph: await graphResponse(p.treeId, role) });
   })
@@ -186,6 +266,7 @@ export const api = new Hono<AppEnv>()
     const p = await personTree(c.req.param("id"));
     const role = await requireRole(c.var.user.id, p.treeId, "editor");
     await db.update(persons).set({ photoFile: null }).where(eq(persons.id, p.id));
+    if (p.photoFile) await audit(db, { treeId: p.treeId, user: c.var.user, action: "person.photo.delete", personId: p.id, meta: { personName: fullName(p) } });
     if (p.photoFile) await unlink(path.join(env.UPLOAD_DIR, p.photoFile)).catch(() => {});
     return c.json({ graph: await graphResponse(p.treeId, role) });
   })
@@ -218,9 +299,14 @@ export const api = new Hono<AppEnv>()
     const treeId = c.req.param("id");
     await requireRole(c.var.user.id, treeId, "owner");
     if (c.req.param("userId") === c.var.user.id) badRequest("Não se pode remover a si próprio");
-    await db
+    const removed = await db
       .delete(treeMembers)
-      .where(and(eq(treeMembers.treeId, treeId), eq(treeMembers.userId, c.req.param("userId"))));
+      .where(and(eq(treeMembers.treeId, treeId), eq(treeMembers.userId, c.req.param("userId"))))
+      .returning({ userId: treeMembers.userId });
+    if (removed.length) {
+      const [u] = await db.select({ name: user.name }).from(user).where(eq(user.id, removed[0].userId));
+      await audit(db, { treeId, user: c.var.user, action: "member.remove", meta: { memberName: u?.name ?? "?" } });
+    }
     return c.json({ ok: true });
   })
 
@@ -231,6 +317,7 @@ export const api = new Hono<AppEnv>()
     const token = randomBytes(24).toString("base64url");
     const expiresAt = new Date(Date.now() + 14 * 24 * 3600 * 1000);
     await db.insert(invites).values({ token, treeId, role, createdBy: c.var.user.id, expiresAt });
+    await audit(db, { treeId, user: c.var.user, action: "invite.create", meta: { role } });
     return c.json({ url: `${env.APP_URL}/convite/${token}`, expiresAt });
   })
 
@@ -259,9 +346,40 @@ export const api = new Hono<AppEnv>()
       .where(and(eq(invites.token, c.req.param("token")), gt(invites.expiresAt, new Date())));
     if (!inv) throw new HTTPException(404, { message: "Convite inválido ou expirado" });
     // não rebaixa quem já é membro
-    await db
+    const joined = await db
       .insert(treeMembers)
       .values({ treeId: inv.treeId, userId: c.var.user.id, role: inv.role })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ userId: treeMembers.userId });
+    if (joined.length) await audit(db, { treeId: inv.treeId, user: c.var.user, action: "member.join", meta: { role: inv.role } });
     return c.json({ treeId: inv.treeId });
+  })
+
+  // ---------- Histórico ----------
+  /** Atividade recente da árvore, paginada por data (`before`). */
+  .get("/trees/:id/activity", async (c) => {
+    const treeId = c.req.param("id");
+    await requireRole(c.var.user.id, treeId, "viewer");
+    const before = c.req.query("before");
+    const limit = Math.min(Number(c.req.query("limit") ?? 50) || 50, 200);
+    const rows = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.treeId, treeId), before ? lt(auditLog.createdAt, new Date(before)) : undefined))
+      .orderBy(desc(auditLog.createdAt))
+      .limit(limit);
+    return c.json(rows.map(toEntry) satisfies AuditEntry[]);
+  })
+
+  /** Tudo o que aconteceu a uma pessoa (incluindo ligações em que é a outra parte). */
+  .get("/persons/:id/history", async (c) => {
+    const p = await personTree(c.req.param("id"));
+    await requireRole(c.var.user.id, p.treeId, "viewer");
+    const rows = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.treeId, p.treeId), or(eq(auditLog.personId, p.id), eq(auditLog.relatedPersonId, p.id))))
+      .orderBy(desc(auditLog.createdAt))
+      .limit(200);
+    return c.json(rows.map(toEntry) satisfies AuditEntry[]);
   });

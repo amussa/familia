@@ -1,10 +1,11 @@
 import type { TreeSummary } from "@familia/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Copy, LogOut, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { signOut, useSession } from "../lib/auth";
+import { HistoryList } from "../components/History";
 import { TreeEditor } from "../tree/TreeEditor";
 
 const LAST_TREE = "familia:lastTree";
@@ -259,11 +260,28 @@ function ShareDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => void
   const invite = useMutation({ mutationFn: () => api.createInvite(tree.id, role) });
   const remove = useMutation({
     mutationFn: (userId: string) => api.removeMember(tree.id, userId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["members", tree.id] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["members", tree.id] });
+      qc.invalidateQueries({ queryKey: ["activity", tree.id] });
+    },
   });
+  const [tab, setTab] = useState<"members" | "activity">("members");
 
   return (
-    <Modal title={`Quem participa em “${tree.name}”`} onClose={onClose}>
+    <Modal title={tree.name} onClose={onClose}>
+      <div className="mb-4">
+        <Segmented
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "members", label: "Membros" },
+            { value: "activity", label: "Atividade" },
+          ]}
+        />
+      </div>
+      {tab === "activity" ? (
+        <Activity treeId={tree.id} />
+      ) : (
       <div className="space-y-5">
         <ul className="space-y-1">
           {members.data?.map((m) => (
@@ -328,6 +346,28 @@ function ShareDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => void
           </div>
         )}
       </div>
+      )}
     </Modal>
+  );
+}
+
+function Activity({ treeId }: { treeId: string }) {
+  const q = useInfiniteQuery({
+    queryKey: ["activity", treeId],
+    queryFn: ({ pageParam }) => api.activity(treeId, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.length === 50 ? last[last.length - 1].createdAt : undefined),
+  });
+  if (q.error) return <ErrorText error={q.error} />;
+  if (!q.data) return <p className="text-sm text-muted">A carregar…</p>;
+  return (
+    <div className="space-y-4">
+      <HistoryList entries={q.data.pages.flat()} empty="Ainda não há atividade registada" />
+      {q.hasNextPage && (
+        <Button variant="secondary" className="w-full" onClick={() => q.fetchNextPage()} disabled={q.isFetchingNextPage}>
+          {q.isFetchingNextPage ? "A carregar…" : "Ver mais"}
+        </Button>
+      )}
+    </div>
   );
 }
