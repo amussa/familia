@@ -57,7 +57,11 @@ export const api = {
   removeMember: (treeId: string, userId: string) => req("DELETE", `/trees/${treeId}/members/${userId}`),
   createInvite: (treeId: string, role: "editor" | "viewer") =>
     req<{ url: string; expiresAt: string }>("POST", `/trees/${treeId}/invites`, { role }),
-  invite: (token: string) => req<{ treeName: string; role: string; inviter: string | null }>("GET", `/invites/${token}`),
+  invite: (token: string) =>
+    req<
+      | { alreadyMember: true; treeId: string; treeName: string }
+      | { alreadyMember: false; treeName: string; role: string; inviter: string | null }
+    >("GET", `/invites/${token}`),
   acceptInvite: (token: string) => req<{ treeId: string }>("POST", `/invites/${token}/accept`),
 };
 

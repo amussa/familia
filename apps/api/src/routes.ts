@@ -236,13 +236,20 @@ export const api = new Hono<AppEnv>()
 
   .get("/invites/:token", async (c) => {
     const [inv] = await db
-      .select({ treeName: trees.name, role: invites.role, inviter: user.name })
+      .select({ treeId: invites.treeId, treeName: trees.name, role: invites.role, inviter: user.name, expiresAt: invites.expiresAt })
       .from(invites)
       .innerJoin(trees, eq(trees.id, invites.treeId))
       .leftJoin(user, eq(user.id, invites.createdBy))
-      .where(and(eq(invites.token, c.req.param("token")), gt(invites.expiresAt, new Date())));
+      .where(eq(invites.token, c.req.param("token")));
     if (!inv) throw new HTTPException(404, { message: "Convite inválido ou expirado" });
-    return c.json(inv);
+    // quem já pertence à árvore entra direto, mesmo que o convite tenha expirado
+    const [member] = await db
+      .select({ role: treeMembers.role })
+      .from(treeMembers)
+      .where(and(eq(treeMembers.treeId, inv.treeId), eq(treeMembers.userId, c.var.user.id)));
+    if (member) return c.json({ alreadyMember: true as const, treeId: inv.treeId, treeName: inv.treeName });
+    if (inv.expiresAt <= new Date()) throw new HTTPException(404, { message: "Convite inválido ou expirado" });
+    return c.json({ alreadyMember: false as const, treeName: inv.treeName, role: inv.role, inviter: inv.inviter });
   })
 
   .post("/invites/:token/accept", async (c) => {
