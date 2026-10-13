@@ -48,6 +48,9 @@ class Graph {
   unionsOf(id: string) {
     return this.unions.filter((u) => u.partnerA === id || u.partnerB === id);
   }
+  partnersOf(id: string) {
+    return this.unionsOf(id).map((u) => (u.partnerA === id ? u.partnerB : u.partnerA)).filter((p): p is string => !!p);
+  }
   parents(id: string) {
     const u = this.parentUnion(id);
     return u ? [u.partnerA, u.partnerB].filter((p): p is string => !!p) : [];
@@ -112,6 +115,7 @@ export async function applyRelation(tx: Tx, treeId: string, input: RelationInput
       if (!isNew) {
         if (g.descendants(x).has(other)) badRequest("Essa pessoa é descendente — criaria um ciclo");
         if (g.parents(x).includes(other)) badRequest("Já são pai/mãe e filho/a");
+        if (g.partnersOf(x).includes(other)) badRequest("São um casal: não podem ser também pai/mãe e filho/a");
       }
       const pu = g.parentUnion(x);
       if (pu) {
@@ -120,7 +124,8 @@ export async function applyRelation(tx: Tx, treeId: string, input: RelationInput
         else badRequest("Esta pessoa já tem dois progenitores");
       } else {
         // se o progenitor existente tem exatamente uma união, o filho entra nela
-        const theirs = isNew ? [] : g.unionsOf(other);
+        // (nunca numa união em que o próprio filho é cônjuge: seria filho de si próprio)
+        const theirs = isNew ? [] : g.unionsOf(other).filter((u) => u.partnerA !== x && u.partnerB !== x);
         const unionId = theirs.length === 1 ? theirs[0].id : await createUnion(tx, treeId, other);
         await addChild(tx, unionId, x);
       }
@@ -130,6 +135,8 @@ export async function applyRelation(tx: Tx, treeId: string, input: RelationInput
     case "partner": {
       if (!isNew && g.unionsOf(x).some((u) => u.partnerA === other || u.partnerB === other))
         badRequest("Já são cônjuges");
+      if (!isNew && (g.parents(x).includes(other) || g.childrenOf(x).includes(other)))
+        badRequest("São pai/mãe e filho/a: não podem ser também um casal");
       // se X tem filhos registados sem o outro progenitor, o novo cônjuge preenche esse lugar
       const single = g.unionsOf(x).filter((u) => !u.partnerA || !u.partnerB);
       if (single.length === 1) {
@@ -146,6 +153,7 @@ export async function applyRelation(tx: Tx, treeId: string, input: RelationInput
       if (!isNew) {
         if (g.ancestors(x).has(other)) badRequest("Essa pessoa é antepassado — criaria um ciclo");
         if (g.parentUnion(other)) badRequest("Essa pessoa já tem pais registados");
+        if (g.partnersOf(x).includes(other)) badRequest("São um casal: não podem ser também pai/mãe e filho/a");
       }
       let unionId = input.unionId;
       if (unionId) {
@@ -181,6 +189,7 @@ export async function applyRelation(tx: Tx, treeId: string, input: RelationInput
   }
 
   await cleanupUnions(tx, treeId);
+  await assertAcyclic(tx, treeId);
   return other;
 }
 
@@ -218,6 +227,7 @@ export async function removeRelation(tx: Tx, treeId: string, personId: string, o
     }
   }
   await cleanupUnions(tx, treeId);
+  await assertAcyclic(tx, treeId);
 }
 
 /** Retira `parentId` dos pais de `childId`, sem mexer nos irmãos nem no outro progenitor. */
@@ -239,8 +249,52 @@ async function detachParent(tx: Tx, treeId: string, g: Graph, childId: string, p
   }
 }
 
+/**
+ * Rede de segurança: ninguém pode ser antepassado de si próprio.
+ * Chamada no fim de cada alteração, dentro da transação — se falhar, nada é gravado.
+ */
+export async function assertAcyclic(tx: Executor, treeId: string) {
+  const { unions: all } = await loadGraph(tx, treeId);
+  const parents = new Map<string, string[]>();
+  for (const u of all)
+    for (const c of u.children)
+      parents.set(c, [...(parents.get(c) ?? []), ...[u.partnerA, u.partnerB].filter((p): p is string => !!p)]);
+  const state = new Map<string, 1 | 2>(); // 1 = a visitar, 2 = visto
+  const visit = (id: string): boolean => {
+    if (state.get(id) === 2) return false;
+    if (state.get(id) === 1) return true;
+    state.set(id, 1);
+    for (const p of parents.get(id) ?? []) if (visit(p)) return true;
+    state.set(id, 2);
+    return false;
+  };
+  for (const id of parents.keys())
+    if (visit(id)) badRequest("Esta ligação criaria um ciclo: alguém ficaria antepassado de si próprio");
+}
+
+/** O mesmo casal só tem uma união: duplicados são fundidos e os filhos juntam-se. */
+async function mergeDuplicateUnions(tx: Executor, treeId: string) {
+  const { unions: all } = await loadGraph(tx, treeId);
+  const byCouple = new Map<string, Union[]>();
+  for (const u of all) {
+    if (!u.partnerA || !u.partnerB) continue;
+    const key = [u.partnerA, u.partnerB].sort().join("|");
+    byCouple.set(key, [...(byCouple.get(key) ?? []), u]);
+  }
+  for (const [keep, ...dups] of byCouple.values()) {
+    for (const d of dups) {
+      for (const c of d.children) {
+        await tx.delete(unionChildren).where(and(eq(unionChildren.unionId, d.id), eq(unionChildren.childId, c)));
+        if (!keep.children.includes(c)) await tx.insert(unionChildren).values({ unionId: keep.id, childId: c });
+      }
+      await tx.delete(unions).where(eq(unions.id, d.id));
+    }
+  }
+}
+
 /** Remove uniões que deixaram de ter significado. */
 export async function cleanupUnions(tx: Executor, treeId: string) {
+  await mergeDuplicateUnions(tx, treeId);
   const childCount = sql<number>`(select count(*) from ${unionChildren} where ${unionChildren.unionId} = ${unions.id})`;
   await tx.delete(unions).where(
     and(
