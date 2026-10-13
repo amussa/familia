@@ -1,6 +1,6 @@
 import type { TreeSummary } from "@familia/shared";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, LogOut, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Check, ChevronDown, Copy, History, LogOut, Pencil, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../components/ui";
 import { api } from "../lib/api";
@@ -22,8 +22,8 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const qc = useQueryClient();
   const trees = useQuery({ queryKey: ["trees"], queryFn: api.trees });
   const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? readLastTree());
-  const [showShare, setShowShare] = useState(false);
-  const [showNew, setShowNew] = useState(false);
+  // diálogo Família aberto num dos separadores
+  const [share, setShare] = useState<"members" | "activity" | null>(null);
   const [showRename, setShowRename] = useState(false);
 
   // garante que há uma árvore escolhida (e cria a primeira automaticamente)
@@ -72,18 +72,18 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
 
   return (
     <div className="h-full flex flex-col">
-      <header className="h-14 shrink-0 flex items-center gap-2 px-3 border-b border-line bg-white/80 backdrop-blur">
+      <header className="relative z-30 h-14 shrink-0 flex items-center gap-2 px-3 border-b border-line bg-white/80 backdrop-blur">
         <img src="/favicon.svg" alt="" className="w-7 h-7" />
         <TreeSwitcher
           trees={trees.data ?? []}
           current={current}
           onPick={setTreeId}
-          onNew={() => setShowNew(true)}
+          onActivity={() => setShare("activity")}
           onRename={current?.role === "owner" ? () => setShowRename(true) : undefined}
         />
         <div className="flex-1" />
         {current && (
-          <Button variant="secondary" className="h-9 px-3" onClick={() => setShowShare(true)}>
+          <Button variant="secondary" className="h-9 px-3" onClick={() => setShare("members")}>
             <Users size={16} />
             <span className="hidden sm:inline">Família</span>
           </Button>
@@ -101,15 +101,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
         )}
       </main>
 
-      {showShare && current && <ShareDialog tree={current} onClose={() => setShowShare(false)} />}
-      {showNew && (
-        <TreeNameDialog
-          title="Nova árvore"
-          submitLabel="Criar"
-          onClose={() => setShowNew(false)}
-          onSubmit={(name) => createTree.mutateAsync(name).then(() => setShowNew(false))}
-        />
-      )}
+      {share && current && <ShareDialog tree={current} initialTab={share} onClose={() => setShare(null)} />}
       {showRename && current && (
         <TreeNameDialog
           title="Mudar nome da árvore"
@@ -127,13 +119,13 @@ function TreeSwitcher({
   trees,
   current,
   onPick,
-  onNew,
+  onActivity,
   onRename,
 }: {
   trees: TreeSummary[];
   current?: TreeSummary;
   onPick: (id: string) => void;
-  onNew: () => void;
+  onActivity: () => void;
   onRename?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -150,7 +142,8 @@ function TreeSwitcher({
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
           <div className="absolute z-40 mt-1 w-64 bg-white border border-line rounded-2xl shadow-lg p-1">
-            {trees.map((t) => (
+            {/* só vale a pena listar quando há mais de uma árvore */}
+            {trees.length > 1 && trees.map((t) => (
               <button
                 key={t.id}
                 onClick={() => {
@@ -163,7 +156,16 @@ function TreeSwitcher({
                 {t.id === current?.id && <Check size={15} className="text-brand" />}
               </button>
             ))}
-            <div className="h-px bg-line my-1" />
+            {trees.length > 1 && <div className="h-px bg-line my-1" />}
+            <button
+              onClick={() => {
+                onActivity();
+                setOpen(false);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-paper text-sm cursor-pointer"
+            >
+              <History size={15} /> Actividade
+            </button>
             {onRename && (
               <button
                 onClick={() => {
@@ -175,15 +177,6 @@ function TreeSwitcher({
                 <Pencil size={15} /> Mudar nome
               </button>
             )}
-            <button
-              onClick={() => {
-                onNew();
-                setOpen(false);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-paper text-sm text-brand cursor-pointer"
-            >
-              <Plus size={15} /> Nova árvore
-            </button>
           </div>
         </>
       )}
@@ -250,7 +243,15 @@ function TreeNameDialog({
 
 const roleLabel = { owner: "Dono", editor: "Pode editar", viewer: "Só ver" } as const;
 
-function ShareDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => void }) {
+function ShareDialog({
+  tree,
+  initialTab,
+  onClose,
+}: {
+  tree: TreeSummary;
+  initialTab: "members" | "activity";
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
   const session = useSession();
   const isOwner = tree.role === "owner";
@@ -265,7 +266,7 @@ function ShareDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => void
       qc.invalidateQueries({ queryKey: ["activity", tree.id] });
     },
   });
-  const [tab, setTab] = useState<"members" | "activity">("members");
+  const [tab, setTab] = useState(initialTab);
 
   return (
     <Modal title={tree.name} onClose={onClose}>
@@ -275,7 +276,7 @@ function ShareDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => void
           onChange={setTab}
           options={[
             { value: "members", label: "Membros" },
-            { value: "activity", label: "Atividade" },
+            { value: "activity", label: "Actividade" },
           ]}
         />
       </div>
@@ -362,7 +363,7 @@ function Activity({ treeId }: { treeId: string }) {
   if (!q.data) return <p className="text-sm text-muted">A carregar…</p>;
   return (
     <div className="space-y-4">
-      <HistoryList entries={q.data.pages.flat()} empty="Ainda não há atividade registada" />
+      <HistoryList entries={q.data.pages.flat()} empty="Ainda não há actividade registada" />
       {q.hasNextPage && (
         <Button variant="secondary" className="w-full" onClick={() => q.fetchNextPage()} disabled={q.isFetchingNextPage}>
           {q.isFetchingNextPage ? "A carregar…" : "Ver mais"}
