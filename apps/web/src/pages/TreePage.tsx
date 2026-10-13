@@ -1,6 +1,6 @@
 import type { TreeSummary } from "@familia/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, LogOut, Plus, Trash2, Users } from "lucide-react";
+import { Check, ChevronDown, Copy, LogOut, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../components/ui";
 import { api } from "../lib/api";
@@ -23,6 +23,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? readLastTree());
   const [showShare, setShowShare] = useState(false);
   const [showNew, setShowNew] = useState(false);
+  const [showRename, setShowRename] = useState(false);
 
   // garante que há uma árvore escolhida (e cria a primeira automaticamente)
   const createTree = useMutation({
@@ -32,18 +33,16 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
       setTreeId(t.id);
     },
   });
-  const session = useSession();
   useEffect(() => {
     if (!trees.data) return;
     if (!trees.data.length) {
       if (!createTree.isPending && !createTree.isSuccess) {
-        const first = session.data?.user.name.split(" ").slice(-1)[0];
-        createTree.mutate(first ? `Família ${first}` : "A minha família");
+        createTree.mutate("Família");
       }
     } else if (!treeId || !trees.data.some((t) => t.id === treeId)) {
       setTreeId(trees.data[0].id);
     }
-  }, [trees.data, treeId, createTree, session.data]);
+  }, [trees.data, treeId, createTree]);
 
   useEffect(() => {
     if (!treeId) return;
@@ -62,12 +61,25 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   });
 
   const current = trees.data?.find((t) => t.id === treeId);
+  const rename = useMutation({
+    mutationFn: (name: string) => api.renameTree(current!.id, name),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["trees"] });
+      qc.invalidateQueries({ queryKey: ["tree", current?.id] });
+    },
+  });
 
   return (
     <div className="h-full flex flex-col">
       <header className="h-14 shrink-0 flex items-center gap-2 px-3 border-b border-line bg-white/80 backdrop-blur">
         <img src="/favicon.svg" alt="" className="w-7 h-7" />
-        <TreeSwitcher trees={trees.data ?? []} current={current} onPick={setTreeId} onNew={() => setShowNew(true)} />
+        <TreeSwitcher
+          trees={trees.data ?? []}
+          current={current}
+          onPick={setTreeId}
+          onNew={() => setShowNew(true)}
+          onRename={current?.role === "owner" ? () => setShowRename(true) : undefined}
+        />
         <div className="flex-1" />
         {current && (
           <Button variant="secondary" className="h-9 px-3" onClick={() => setShowShare(true)}>
@@ -90,9 +102,20 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
 
       {showShare && current && <ShareDialog tree={current} onClose={() => setShowShare(false)} />}
       {showNew && (
-        <NewTreeDialog
+        <TreeNameDialog
+          title="Nova árvore"
+          submitLabel="Criar"
           onClose={() => setShowNew(false)}
-          onCreate={(name) => createTree.mutateAsync(name).then(() => setShowNew(false))}
+          onSubmit={(name) => createTree.mutateAsync(name).then(() => setShowNew(false))}
+        />
+      )}
+      {showRename && current && (
+        <TreeNameDialog
+          title="Mudar nome da árvore"
+          submitLabel="Guardar"
+          initial={current.name}
+          onClose={() => setShowRename(false)}
+          onSubmit={(name) => rename.mutateAsync(name).then(() => setShowRename(false))}
         />
       )}
     </div>
@@ -104,11 +127,13 @@ function TreeSwitcher({
   current,
   onPick,
   onNew,
+  onRename,
 }: {
   trees: TreeSummary[];
   current?: TreeSummary;
   onPick: (id: string) => void;
   onNew: () => void;
+  onRename?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -138,6 +163,17 @@ function TreeSwitcher({
               </button>
             ))}
             <div className="h-px bg-line my-1" />
+            {onRename && (
+              <button
+                onClick={() => {
+                  onRename();
+                  setOpen(false);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-paper text-sm cursor-pointer"
+              >
+                <Pencil size={15} /> Mudar nome
+              </button>
+            )}
             <button
               onClick={() => {
                 onNew();
@@ -175,24 +211,36 @@ function UserMenu() {
   );
 }
 
-function NewTreeDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string) => Promise<unknown> }) {
-  const [name, setName] = useState("");
+function TreeNameDialog({
+  title,
+  submitLabel,
+  initial = "",
+  onClose,
+  onSubmit,
+}: {
+  title: string;
+  submitLabel: string;
+  initial?: string;
+  onClose: () => void;
+  onSubmit: (name: string) => Promise<unknown>;
+}) {
+  const [name, setName] = useState(initial);
   const [error, setError] = useState<unknown>(null);
   return (
-    <Modal title="Nova árvore" onClose={onClose}>
+    <Modal title={title} onClose={onClose}>
       <form
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) onCreate(name.trim()).catch(setError);
+          if (name.trim()) onSubmit(name.trim()).catch(setError);
         }}
       >
         <Field label="Nome">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ex.: Família Machava" autoFocus />
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ex.: Família" autoFocus />
         </Field>
         <ErrorText error={error} />
         <Button type="submit" className="w-full">
-          Criar
+          {submitLabel}
         </Button>
       </form>
     </Modal>
