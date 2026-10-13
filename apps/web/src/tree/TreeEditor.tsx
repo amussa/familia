@@ -1,0 +1,372 @@
+import { fullName, type Relation, type TreeGraph } from "@familia/shared";
+import {
+  Background,
+  BackgroundVariant,
+  ConnectionMode,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  type Connection,
+  type Edge,
+  type Node,
+} from "@xyflow/react";
+import { LocateFixed, Search, Sparkles, UserPlus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Input, Modal, cx } from "../components/ui";
+import { api } from "../lib/api";
+import { LinkDialog, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
+import { layoutTree, PERSON_H, PERSON_W } from "./layout";
+import { nodeTypes, TreeActionsContext, type TreeActions } from "./nodes";
+import { PersonForm, toFormValues } from "./PersonForm";
+import { PersonPanel } from "./PersonPanel";
+import { MobileActionBar } from "./MobileActionBar";
+import { edgeTypes } from "./edges";
+import { useIsMobile } from "../lib/useIsMobile";
+
+export function TreeEditor({ graph }: { graph: TreeGraph }) {
+  return (
+    <ReactFlowProvider>
+      <Editor graph={graph} />
+    </ReactFlowProvider>
+  );
+}
+
+function Editor({ graph }: { graph: TreeGraph }) {
+  const rf = useReactFlow();
+  const canEdit = graph.tree.role !== "viewer";
+  const [nodes, setNodes] = useState<Node[]>([]);
+  const [edges, setEdges] = useState<Edge[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [addReq, setAddReq] = useState<{ personId: string; relation: Relation } | null>(null);
+  const [linkReq, setLinkReq] = useState<{ from: string; to: string } | null>(null);
+  const [animate, setAnimate] = useState(false);
+  const [showNewPerson, setShowNewPerson] = useState(false);
+  const isMobile = useIsMobile();
+  // telemóvel: a barra de ações aparece primeiro; os detalhes abrem a pedido
+  const [details, setDetails] = useState(false);
+  const focusNext = useRef<string | "fit" | null>("fit");
+
+  const focusPerson = useCallback(
+    (id: string, zoom?: number) => {
+      const n = rf.getNode(id);
+      if (!n) return;
+      const z = zoom ?? Math.max(rf.getZoom(), isMobile ? 0.8 : 0.85);
+      // sobe o cartão para não ficar tapado pela barra de ações (telemóvel) ou para dar espaço aos botões
+      const lift = isMobile ? 130 : 60;
+      rf.setCenter(n.position.x + PERSON_W / 2, n.position.y + PERSON_H / 2 + lift / z, { zoom: z, duration: 450 });
+    },
+    [rf, isMobile],
+  );
+
+  // reorganiza a árvore sempre que os dados mudam
+  useEffect(() => {
+    let cancelled = false;
+    layoutTree(graph.persons, graph.unions).then((pos) => {
+      if (cancelled) return;
+      const linked = new Set(graph.unions.flatMap((u) => [u.partnerA, u.partnerB, ...u.children]));
+      setNodes([
+        ...graph.persons.map<Node>((p) => ({
+          id: p.id,
+          type: "person",
+          position: pos.persons.get(p.id) ?? { x: 0, y: 0 },
+          data: { person: p, isolated: !linked.has(p.id) && graph.persons.length > 1 && p.id !== graph.tree.rootPersonId },
+        })),
+        ...graph.unions.map<Node>((u) => ({
+          id: u.id,
+          type: "union",
+          position: pos.unions.get(u.id) ?? { x: 0, y: 0 },
+          data: {},
+          selectable: false,
+          focusable: false,
+        })),
+      ]);
+      setEdges(
+        graph.unions.flatMap((u) => [
+          ...[u.partnerA, u.partnerB]
+            .filter((p): p is string => !!p)
+            .map<Edge>((p) => ({ id: `${p}>${u.id}`, source: p, sourceHandle: "b", target: u.id, targetHandle: "t", type: "partner", selectable: false })),
+          ...u.children.map<Edge>((c) => ({
+            id: `${u.id}>${c}`,
+            source: u.id,
+            sourceHandle: "b",
+            target: c,
+            targetHandle: "t",
+            type: "child",
+            selectable: false,
+          })),
+        ]),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [graph]);
+
+  // depois do layout: enquadra a árvore na primeira vez, ou centra a pessoa acabada de criar
+  useEffect(() => {
+    if (!nodes.length) return;
+    const target = focusNext.current;
+    focusNext.current = null;
+    requestAnimationFrame(() => {
+      if (target === "fit") {
+        const root = graph.tree.rootPersonId;
+        if (graph.persons.length > 12 && root) focusPerson(root, 0.9);
+        else rf.fitView({ padding: 0.3, maxZoom: 1.1 });
+        setTimeout(() => setAnimate(true), 50);
+      } else if (target) {
+        focusPerson(target);
+      }
+    });
+  }, [nodes, focusPerson, rf, graph]);
+
+  const selected = graph.persons.find((p) => p.id === selectedId) ?? null;
+  const shownNodes = useMemo(() => nodes.map((n) => (n.type === "person" ? { ...n, selected: n.id === selectedId } : n)), [nodes, selectedId]);
+
+  const actions = useMemo<TreeActions>(
+    () => ({
+      canEdit,
+      inlineAdd: canEdit && !isMobile,
+      rootId: graph.tree.rootPersonId,
+      onAdd: (personId, relation) => setAddReq({ personId, relation }),
+    }),
+    [canEdit, isMobile, graph.tree.rootPersonId],
+  );
+
+  const onConnect = useCallback(
+    (c: Connection) => {
+      const persons = new Set(graph.persons.map((p) => p.id));
+      if (c.source !== c.target && persons.has(c.source) && persons.has(c.target)) setLinkReq({ from: c.source, to: c.target });
+    },
+    [graph.persons],
+  );
+
+  const select = (id: string) => {
+    setSelectedId(id);
+    focusPerson(id);
+  };
+  const tapNode = (id: string) => {
+    setSelectedId(id);
+    setDetails(false);
+    if (isMobile) focusPerson(id);
+  };
+  const closeSelection = () => {
+    setSelectedId(null);
+    setDetails(false);
+  };
+
+  return (
+    <TreeActionsContext.Provider value={actions}>
+      <div className="relative h-full">
+        <ReactFlow
+          className={cx(animate && "tree-animate")}
+          nodes={shownNodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          nodesDraggable={false}
+          nodesConnectable={canEdit && !isMobile}
+          connectionMode={ConnectionMode.Loose}
+          connectionRadius={40}
+          isValidConnection={(c) => c.source !== c.target && graph.persons.some((p) => p.id === c.target)}
+          onConnect={onConnect}
+          onNodeClick={(_, n) => n.type === "person" && tapNode(n.id)}
+          onPaneClick={closeSelection}
+          zoomOnDoubleClick={false}
+          minZoom={0.15}
+          maxZoom={2}
+          proOptions={{ hideAttribution: true }}
+          deleteKeyCode={null}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#d8d2c4" />
+          {!isMobile && <Controls showInteractive={false} position="bottom-left" />}
+          {!selected && (
+          <MiniMap
+            className="!hidden md:!block"
+            position="bottom-right"
+            pannable
+            zoomable
+            nodeColor={(n) => (n.type === "union" ? "transparent" : "#c9c2b3")}
+            maskColor="rgba(247,245,240,0.7)"
+          />
+          )}
+        </ReactFlow>
+
+        {graph.persons.length > 0 && (
+          <div className="absolute top-3 inset-x-3 z-10 flex gap-2 pointer-events-none [&>*]:pointer-events-auto">
+            <SearchBox graph={graph} onPick={select} onLocateRoot={() => graph.tree.rootPersonId && focusPerson(graph.tree.rootPersonId, 1)} />
+            {canEdit && (
+              <Button
+                className={cx("ml-auto shrink-0 shadow-md px-3 sm:px-4", selected && !isMobile && "md:mr-[388px]")}
+                onClick={() => setShowNewPerson(true)}
+                title="Adicionar uma pessoa ainda sem ligação"
+                aria-label="Adicionar pessoa"
+              >
+                <UserPlus size={18} />
+                <span className="hidden sm:inline">Pessoa</span>
+              </Button>
+            )}
+          </div>
+        )}
+
+        {graph.persons.length > 0 && canEdit && !selected && (
+          <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
+            <div className="text-xs text-muted bg-white/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
+              {isMobile
+                ? "Toque numa pessoa para adicionar familiares"
+                : "Clique numa pessoa para adicionar familiares · arraste entre pessoas para as ligar"}
+            </div>
+          </div>
+        )}
+
+        {showNewPerson && (
+          <NewPersonDialog
+            graph={graph}
+            onClose={() => setShowNewPerson(false)}
+            onCreated={(id) => {
+              focusNext.current = id;
+              setSelectedId(id);
+            }}
+          />
+        )}
+
+        {graph.persons.length === 0 && <EmptyState graph={graph} onCreated={(id) => (focusNext.current = id)} />}
+
+        {selected && isMobile && !details && (
+          <MobileActionBar
+            person={selected}
+            canEdit={canEdit}
+            onAdd={(relation) => setAddReq({ personId: selected.id, relation })}
+            onDetails={() => setDetails(true)}
+            onClose={closeSelection}
+          />
+        )}
+
+        {selected && (!isMobile || details) && (
+          <PersonPanel
+            key={selected.id}
+            graph={graph}
+            person={selected}
+            onClose={isMobile ? () => setDetails(false) : closeSelection}
+            onSelect={select}
+            onAdd={(relation) => setAddReq({ personId: selected.id, relation })}
+          />
+        )}
+
+        {addReq && (
+          <QuickAddDialog
+            graph={graph}
+            {...addReq}
+            onClose={() => setAddReq(null)}
+            onCreated={(id) => {
+              focusNext.current = id;
+              setSelectedId(id);
+            }}
+          />
+        )}
+        {linkReq && <LinkDialog graph={graph} fromId={linkReq.from} toId={linkReq.to} onClose={() => setLinkReq(null)} />}
+      </div>
+    </TreeActionsContext.Provider>
+  );
+}
+
+function SearchBox({ graph, onPick, onLocateRoot }: { graph: TreeGraph; onPick: (id: string) => void; onLocateRoot: () => void }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const results = q ? searchPersons(graph.persons, q).slice(0, 8) : [];
+  return (
+    <div className="flex gap-2 flex-1 min-w-0 max-w-[340px]">
+      <div className="relative flex-1">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+        <Input
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && results[0]) {
+              onPick(results[0].id);
+              setOpen(false);
+            }
+          }}
+          placeholder="Procurar…"
+          className="pl-9 shadow-sm"
+        />
+        {open && results.length > 0 && (
+          <ul className="absolute mt-1 w-full bg-white border border-line rounded-xl shadow-lg py-1 max-h-80 overflow-y-auto">
+            {results.map((p) => (
+              <li key={p.id}>
+                <button
+                  className="w-full text-left px-3 py-3 sm:py-2 text-sm hover:bg-paper cursor-pointer"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onPick(p.id);
+                    setOpen(false);
+                  }}
+                >
+                  {fullName(p)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {graph.tree.rootPersonId && (
+        <button
+          onClick={onLocateRoot}
+          title="Centrar na pessoa principal"
+          aria-label="Centrar na pessoa principal"
+          className="h-11 w-11 sm:h-10 sm:w-10 shrink-0 grid place-items-center rounded-xl bg-white border border-line shadow-sm hover:bg-paper cursor-pointer"
+        >
+          <LocateFixed size={17} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function EmptyState({ graph, onCreated }: { graph: TreeGraph; onCreated: (id: string) => void }) {
+  const m = useGraphMutation(graph.tree.id, (v: Parameters<typeof api.createPerson>[1]) => api.createPerson(graph.tree.id, v));
+  if (graph.tree.role === "viewer") {
+    return <div className="absolute inset-0 grid place-items-center text-muted">Esta árvore ainda está vazia.</div>;
+  }
+  return (
+    <div className="absolute inset-0 grid place-items-center p-4">
+      <div className="w-full max-w-sm bg-white rounded-3xl border border-line shadow-xl p-6">
+        <div className="w-12 h-12 rounded-2xl bg-brand-soft text-brand grid place-items-center mb-4">
+          <Sparkles size={22} />
+        </div>
+        <h2 className="text-lg font-semibold">Comece por si</h2>
+        <p className="text-sm text-muted mb-5">Adicione-se à árvore. Depois é só tocar no seu cartão para juntar pais, filhos, irmãos e cônjuge.</p>
+        <PersonForm compact initial={toFormValues()} submitLabel="Criar a minha árvore" pending={m.isPending} onSubmit={(v) => m.mutateAsync(v).then((r) => onCreated(r.personId))} />
+      </div>
+    </div>
+  );
+}
+
+/** Pessoa ainda sem parentesco: fica à parte até alguém a ligar. */
+function NewPersonDialog({ graph, onClose, onCreated }: { graph: TreeGraph; onClose: () => void; onCreated: (id: string) => void }) {
+  const m = useGraphMutation(graph.tree.id, (v: Parameters<typeof api.createPerson>[1]) => api.createPerson(graph.tree.id, v));
+  return (
+    <Modal title="Nova pessoa" onClose={onClose}>
+      <p className="text-sm text-muted mb-4">
+        Fica na árvore sem ligação. Mais tarde, arraste-a até um familiar ou use os botões + para indicar o parentesco.
+      </p>
+      <PersonForm
+        initial={toFormValues()}
+        submitLabel="Adicionar"
+        pending={m.isPending}
+        onSubmit={(v) =>
+          m.mutateAsync(v).then((r) => {
+            onCreated(r.personId);
+            onClose();
+          })
+        }
+      />
+    </Modal>
+  );
+}

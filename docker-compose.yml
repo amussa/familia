@@ -1,0 +1,37 @@
+# Produção: docker compose up -d --build
+# Variáveis em .env (ver .env.example)
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: familia
+      POSTGRES_DB: familia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U familia -d familia"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://familia:${POSTGRES_PASSWORD}@db:5432/familia
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?defina BETTER_AUTH_SECRET no .env}
+      APP_URL: ${APP_URL:-https://familia.app.co.mz}
+    ports:
+      # só localhost: o nginx do servidor faz de proxy com HTTPS
+      - "127.0.0.1:${APP_PORT:-18090}:3000"
+    volumes:
+      - uploads:/data/uploads
+
+volumes:
+  pgdata:
+  uploads:

@@ -1,0 +1,40 @@
+# Família
+
+Árvore genealógica colaborativa: a árvore é o ecrã principal e tudo se faz sobre ela.
+
+- **Frontend** (`apps/web`): React + Vite, React Flow (canvas), ELK.js (layout automático), Tailwind
+- **API** (`apps/api`): Hono + Drizzle ORM + PostgreSQL, autenticação com Better Auth, fotos com sharp
+- **Partilhado** (`packages/shared`): tipos e validação (zod)
+
+## Desenvolvimento
+
+```bash
+cp .env.example .env          # e gerar um BETTER_AUTH_SECRET
+npm install
+npm run dev:db                # Postgres em Docker na porta 5432
+npm run db:migrate
+npm run dev                   # web em http://localhost:5173, API em :3000
+```
+
+Alterar o esquema: editar `apps/api/src/db/schema.ts` → `npm run db:generate` → commit da migração em `apps/api/drizzle/`.
+Em produção as migrações correm automaticamente ao arrancar.
+
+## Modelo
+
+- `persons` — cada pessoa
+- `unions` — casal (ou progenitor único, ou pais desconhecidos); dela descem os filhos
+- `union_children` — cada pessoa tem no máximo uma união de origem
+
+As ligações ("adicionar pai/mãe, cônjuge, filho, irmão") são resolvidas no servidor em `apps/api/src/graph.ts`,
+que também impede ciclos e terceiros progenitores.
+
+## Produção
+
+Um contentor `app` (API + frontend compilado) e um `db` (Postgres). A app escuta só em `127.0.0.1:18090`;
+o nginx do servidor faz de proxy com HTTPS (`deploy/nginx.conf`).
+
+```bash
+./deploy/deploy.sh                       # rsync + docker compose up -d --build
+```
+
+Na primeira execução o servidor gera `.env` com segredos aleatórios. Backup diário: `deploy/backup.sh` (cron).

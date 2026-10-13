@@ -1,0 +1,254 @@
+import { fullName, lifeSpan, type Person, type Relation, type TreeGraph } from "@familia/shared";
+import { Camera, MapPin, Pencil, Plus, Star, Trash2, Unlink, X } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Button, ErrorText } from "../components/ui";
+import { api } from "../lib/api";
+import { formatDate } from "../lib/dates";
+import { relatives } from "../lib/relations";
+import { useGraphMutation } from "./dialogs";
+import { Avatar } from "./nodes";
+import { PersonForm, toFormValues } from "./PersonForm";
+
+export function PersonPanel({
+  graph,
+  person,
+  onClose,
+  onSelect,
+  onAdd,
+}: {
+  graph: TreeGraph;
+  person: Person;
+  onClose: () => void;
+  onSelect: (id: string) => void;
+  onAdd: (relation: Relation) => void;
+}) {
+  const canEdit = graph.tree.role !== "viewer";
+  const [editing, setEditing] = useState(false);
+  const treeId = graph.tree.id;
+  const rel = relatives(graph, person.id);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const update = useGraphMutation(treeId, (v: Parameters<typeof api.updatePerson>[1]) => api.updatePerson(person.id, v));
+  const photo = useGraphMutation(treeId, (f: File) => api.uploadPhoto(person.id, f));
+  const removePhoto = useGraphMutation(treeId, () => api.deletePhoto(person.id));
+  const remove = useGraphMutation(treeId, () => api.deletePerson(person.id));
+  const unlinkParents = useGraphMutation(treeId, () => api.unlinkParents(person.id));
+  const unlinkPartner = useGraphMutation(treeId, (pid: string) => api.unlinkPartner(person.id, pid));
+  const setRoot = useGraphMutation(treeId, () => api.setRoot(treeId, person.id));
+  const error = photo.error ?? remove.error ?? unlinkParents.error ?? unlinkPartner.error ?? setRoot.error ?? removePhoto.error;
+
+  return (
+    <aside
+      className="absolute z-20 bg-white shadow-2xl border-line flex flex-col
+        inset-x-0 bottom-0 max-h-[88dvh] rounded-t-3xl border-t pb-[env(safe-area-inset-bottom)]
+        md:inset-x-auto md:right-3 md:top-3 md:bottom-3 md:w-[380px] md:max-h-none md:rounded-3xl md:border"
+    >
+      <div className="flex justify-end p-2 pb-0">
+        <button onClick={onClose} className="p-2 rounded-xl hover:bg-black/5 cursor-pointer" aria-label="Fechar">
+          <X size={18} />
+        </button>
+      </div>
+
+      <div className="overflow-y-auto px-5 pb-5 space-y-5">
+        <div className="flex flex-col items-center text-center gap-2 pt-1">
+          <div className="relative">
+            <Avatar person={person} size={96} />
+            {canEdit && (
+              <button
+                onClick={() => fileRef.current?.click()}
+                className="absolute bottom-0 right-0 p-2 rounded-full bg-brand text-white shadow-md hover:bg-brand/90 cursor-pointer"
+                aria-label="Mudar foto"
+                title="Mudar foto"
+              >
+                <Camera size={16} />
+              </button>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) photo.mutate(f);
+                e.target.value = "";
+              }}
+            />
+          </div>
+          {photo.isPending && <span className="text-xs text-muted">A carregar foto…</span>}
+          <div>
+            <h2 className="text-xl font-semibold leading-tight">{fullName(person)}</h2>
+            <p className="text-sm text-muted">{lifeSpan(person)}</p>
+          </div>
+        </div>
+
+        {editing ? (
+          <PersonForm
+            initial={toFormValues(person)}
+            submitLabel="Guardar"
+            pending={update.isPending}
+            onSubmit={(v) => update.mutateAsync(v).then(() => setEditing(false))}
+            footer={
+              <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
+                Cancelar
+              </Button>
+            }
+          />
+        ) : (
+          <>
+            <dl className="text-sm space-y-1.5">
+              {person.birthDate && <Row label="Nascimento">{formatDate(person.birthDate)}</Row>}
+              {person.deathDate && <Row label="Falecimento">{formatDate(person.deathDate)}</Row>}
+              {person.birthPlace && (
+                <Row label="Local">
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin size={13} /> {person.birthPlace}
+                  </span>
+                </Row>
+              )}
+            </dl>
+            {person.notes && <p className="text-sm whitespace-pre-wrap bg-paper rounded-xl p-3">{person.notes}</p>}
+            {canEdit && (
+              <Button variant="secondary" className="w-full" onClick={() => setEditing(true)}>
+                <Pencil size={15} /> Editar dados
+              </Button>
+            )}
+          </>
+        )}
+
+        {canEdit && !rel.parentUnion && !rel.ownUnions.length && (
+          <p className="text-sm bg-brand-soft text-brand rounded-xl p-3">
+            Esta pessoa ainda não tem ligações. Use os botões + abaixo e escolha “Já está na árvore”, ou arraste do cartão dela até
+            um familiar.
+          </p>
+        )}
+
+        <Group
+          title="Pais"
+          people={rel.parents}
+          onSelect={onSelect}
+          onAdd={canEdit && rel.parents.length < 2 ? () => onAdd("parent") : undefined}
+          action={
+            canEdit && rel.parentUnion ? (
+              <IconBtn title="Desligar dos pais" onClick={() => confirm("Desligar esta pessoa dos pais?") && unlinkParents.mutate()}>
+                <Unlink size={14} />
+              </IconBtn>
+            ) : null
+          }
+        />
+        <Group
+          title="Cônjuges"
+          people={rel.partners}
+          onSelect={onSelect}
+          onAdd={canEdit ? () => onAdd("partner") : undefined}
+          itemAction={
+            canEdit
+              ? (p) => (
+                  <IconBtn title="Remover ligação" onClick={() => confirm(`Remover a ligação com ${p.firstName}?`) && unlinkPartner.mutate(p.id)}>
+                    <Unlink size={14} />
+                  </IconBtn>
+                )
+              : undefined
+          }
+        />
+        <Group title="Filhos" people={rel.children} onSelect={onSelect} onAdd={canEdit ? () => onAdd("child") : undefined} />
+        <Group title="Irmãos" people={rel.siblings} onSelect={onSelect} onAdd={canEdit ? () => onAdd("sibling") : undefined} />
+
+        <ErrorText error={error} />
+
+        {canEdit && (
+          <div className="pt-2 border-t border-line space-y-1">
+            {graph.tree.rootPersonId !== person.id && (
+              <Button variant="ghost" className="w-full justify-start" onClick={() => setRoot.mutate()}>
+                <Star size={15} /> Definir como pessoa principal
+              </Button>
+            )}
+            {person.hasPhoto && (
+              <Button variant="ghost" className="w-full justify-start" onClick={() => removePhoto.mutate()}>
+                <Camera size={15} /> Remover foto
+              </Button>
+            )}
+            <Button
+              variant="danger"
+              className="w-full justify-start"
+              onClick={() => {
+                if (confirm(`Apagar ${fullName(person)} da árvore? Esta ação não pode ser desfeita.`))
+                  remove.mutateAsync().then(onClose, () => {});
+              }}
+            >
+              <Trash2 size={15} /> Apagar pessoa
+            </Button>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <dt className="text-muted">{label}</dt>
+      <dd className="text-right">{children}</dd>
+    </div>
+  );
+}
+
+function IconBtn({ title, onClick, children }: { title: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button onClick={onClick} title={title} aria-label={title} className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-black/5 cursor-pointer">
+      {children}
+    </button>
+  );
+}
+
+function Group({
+  title,
+  people,
+  onSelect,
+  onAdd,
+  action,
+  itemAction,
+}: {
+  title: string;
+  people: Person[];
+  onSelect: (id: string) => void;
+  onAdd?: () => void;
+  action?: ReactNode;
+  itemAction?: (p: Person) => ReactNode;
+}) {
+  if (!people.length && !onAdd) return null;
+  return (
+    <section>
+      <div className="flex items-center justify-between mb-1">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{title}</h3>
+        <div className="flex items-center">
+          {action}
+          {onAdd && (
+            <IconBtn title={`Adicionar a ${title.toLowerCase()}`} onClick={onAdd}>
+              <Plus size={15} />
+            </IconBtn>
+          )}
+        </div>
+      </div>
+      {people.length ? (
+        <ul className="-mx-2">
+          {people.map((p) => (
+            <li key={p.id} className="flex items-center">
+              <button onClick={() => onSelect(p.id)} className="flex-1 flex items-center gap-3 px-2 py-1.5 rounded-xl hover:bg-paper text-left cursor-pointer min-w-0">
+                <Avatar person={p} size={32} />
+                <span className="min-w-0">
+                  <span className="block text-sm truncate">{fullName(p)}</span>
+                  <span className="block text-xs text-muted">{lifeSpan(p)}</span>
+                </span>
+              </button>
+              {itemAction?.(p)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted/80">—</p>
+      )}
+    </section>
+  );
+}

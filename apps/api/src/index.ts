@@ -1,0 +1,41 @@
+import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { logger } from "hono/logger";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { auth } from "./auth";
+import { env } from "./env";
+import { runMigrations } from "./db/migrations";
+import { api } from "./routes";
+
+const app = new Hono();
+app.use(logger());
+
+app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+app.get("/api/health", (c) => c.json({ ok: true }));
+app.route("/api", api);
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+  console.error(err);
+  return c.json({ error: "Erro interno" }, 500);
+});
+
+// Em produção a API serve também o frontend compilado (SPA)
+const webDir = process.env.WEB_DIR;
+if (webDir && existsSync(webDir)) {
+  const indexHtml = await readFile(path.join(webDir, "index.html"), "utf8");
+  app.use("/assets/*", serveStatic({ root: webDir, onFound: (_p, c) => c.header("Cache-Control", "public, max-age=31536000, immutable") }));
+  app.use("*", serveStatic({ root: webDir }));
+  app.get("*", (c) => (c.req.path.startsWith("/api/") ? c.json({ error: "Não encontrado" }, 404) : c.html(indexHtml)));
+}
+
+if (process.env.MIGRATE_ON_START === "true") {
+  await runMigrations(process.env.MIGRATIONS_DIR ?? "./drizzle");
+  console.log("Migrações aplicadas");
+}
+
+serve({ fetch: app.fetch, port: env.PORT }, (info) => console.log(`API a escutar em :${info.port}`));

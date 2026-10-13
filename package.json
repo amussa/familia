@@ -1,0 +1,13 @@
+{
+  "name": "familia",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "npm run dev -w @familia/api & npm run dev -w @familia/web & wait",
+    "dev:db": "docker compose -f docker-compose.dev.yml up -d",
+    "build": "npm run build -w @familia/web && npm run build -w @familia/api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:generate": "npm run db:generate -w @familia/api",
+    "db:migrate": "npm run db:migrate -w @familia/api"
+  }
+}

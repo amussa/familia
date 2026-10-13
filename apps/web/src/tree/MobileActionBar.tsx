@@ -1,0 +1,66 @@
+import { lifeSpan, type Person, type Relation } from "@familia/shared";
+import { ArrowDown, ArrowUp, ChevronRight, Heart, Users, X } from "lucide-react";
+import type { ReactNode } from "react";
+import { Avatar } from "./nodes";
+
+const actions: { relation: Relation; label: string; icon: ReactNode }[] = [
+  { relation: "parent", label: "Pai / mãe", icon: <ArrowUp size={18} /> },
+  { relation: "partner", label: "Cônjuge", icon: <Heart size={18} /> },
+  { relation: "child", label: "Filho/a", icon: <ArrowDown size={18} /> },
+  { relation: "sibling", label: "Irmão/ã", icon: <Users size={18} /> },
+];
+
+/** No telemóvel: ações da pessoa selecionada numa barra fixa em baixo, com alvos grandes. */
+export function MobileActionBar({
+  person,
+  canEdit,
+  onAdd,
+  onDetails,
+  onClose,
+}: {
+  person: Person;
+  canEdit: boolean;
+  onAdd: (relation: Relation) => void;
+  onDetails: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="absolute inset-x-0 bottom-0 z-20 bg-white rounded-t-3xl border-t border-line shadow-[0_-8px_30px_rgba(0,0,0,0.12)] px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))]">
+      <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line" />
+      <div className="flex items-center gap-2">
+        <button onClick={onDetails} className="flex-1 min-w-0 flex items-center gap-3 text-left py-1 cursor-pointer">
+          <Avatar person={person} size={44} />
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold truncate">
+              {person.firstName} {person.lastName}
+            </span>
+            <span className="flex items-center gap-1 text-sm text-brand font-medium">
+              {lifeSpan(person) && <span className="text-muted font-normal">{lifeSpan(person)} ·</span>}
+              Ver detalhes <ChevronRight size={15} />
+            </span>
+          </span>
+        </button>
+        <button onClick={onClose} className="h-11 w-11 grid place-items-center rounded-full hover:bg-black/5 text-muted cursor-pointer" aria-label="Fechar">
+          <X size={20} />
+        </button>
+      </div>
+      {canEdit && (
+        <>
+          <p className="text-xs font-medium text-muted mt-3 mb-2">Adicionar familiar</p>
+          <div className="grid grid-cols-2 gap-2">
+            {actions.map((a) => (
+              <button
+                key={a.relation}
+                onClick={() => onAdd(a.relation)}
+                className="h-12 flex items-center justify-center gap-2 rounded-2xl bg-brand-soft text-brand font-medium active:bg-brand active:text-white transition-colors cursor-pointer"
+              >
+                {a.icon}
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
