@@ -1,6 +1,6 @@
 import { fullName, lifeSpan, type Person, type Relation, type TreeGraph } from "@familia/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, ChevronDown, History, MapPin, MoreHorizontal, Pencil, Plus, Star, Trash2, X } from "lucide-react";
+import { Camera, ChevronDown, History, MapPin, MoreHorizontal, Pencil, Plus, Star, StarOff, Trash2, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { HistoryList } from "../components/History";
 import { Button, ErrorText, cx } from "../components/ui";
@@ -42,7 +42,8 @@ export function PersonPanel({
   const remove = useGraphMutation(treeId, () => api.deletePerson(person.id));
   const [editRel, setEditRel] = useState<{ other: Person; relation: Relation } | null>(null);
   const setRoot = useGraphMutation(treeId, () => api.setRoot(treeId, person.id));
-  const error = photo.error ?? remove.error ?? setRoot.error ?? removePhoto.error;
+  const clearRoot = useGraphMutation(treeId, () => api.clearRoot(treeId));
+  const error = photo.error ?? remove.error ?? setRoot.error ?? clearRoot.error ?? removePhoto.error;
   // quem só pode ver não recebe o botão ⋯
   const edit = (relation: Relation) => (canEdit ? (other: Person) => setEditRel({ other, relation }) : undefined);
 
@@ -182,9 +183,13 @@ export function PersonPanel({
 
         {canEdit && (
           <div className="pt-2 border-t border-line space-y-1">
-            {graph.tree.rootPersonId !== person.id && (
+            {graph.tree.rootPersonId !== person.id ? (
               <Button variant="ghost" className="w-full justify-start" onClick={() => setRoot.mutate()}>
                 <Star size={15} /> Definir como pessoa principal
+              </Button>
+            ) : (
+              <Button variant="ghost" className="w-full justify-start" onClick={() => clearRoot.mutate()}>
+                <StarOff size={15} /> Deixar de ser pessoa principal
               </Button>
             )}
             {person.hasPhoto && (

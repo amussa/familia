@@ -140,6 +140,7 @@ export type AuditAction =
   | "person.photo"
   | "person.photo.delete"
   | "person.root"
+  | "person.root.remove"
   | "relation.add"
   | "relation.remove.parents"
   | "relation.remove.partner"

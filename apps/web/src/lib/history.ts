@@ -57,6 +57,8 @@ export function describe(e: AuditEntry): { text: string; details: string[] } {
       return { text: `mudou a foto de ${who}`, details: [] };
     case "person.photo.delete":
       return { text: `removeu a foto de ${who}`, details: [] };
+    case "person.root.remove":
+      return { text: `tirou ${who} de pessoa principal`, details: [] };
     case "person.root":
       return { text: `definiu ${who} como pessoa principal`, details: [] };
     case "relation.remove.parents":

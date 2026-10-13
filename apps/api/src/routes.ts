@@ -94,9 +94,10 @@ export const api = new Hono<AppEnv>()
     const role = await requireRole(c.var.user.id, treeId, "editor");
     const input = parse(personPatch.required({ firstName: true }), await c.req.json());
     const p = await db.transaction(async (tx) => {
+      // só a primeira pessoa da árvore recebe a estrela automaticamente
+      const [first] = await tx.select({ id: persons.id }).from(persons).where(eq(persons.treeId, treeId)).limit(1);
       const [p] = await tx.insert(persons).values({ ...input, treeId }).returning({ id: persons.id });
-      const [t] = await tx.select().from(trees).where(eq(trees.id, treeId));
-      if (!t.rootPersonId) await tx.update(trees).set({ rootPersonId: p.id }).where(eq(trees.id, treeId));
+      if (!first) await tx.update(trees).set({ rootPersonId: p.id }).where(eq(trees.id, treeId));
       await audit(tx, { treeId, user: c.var.user, action: "person.create", personId: p.id, meta: { personName: fullName(input) } });
       return p;
     });
@@ -269,6 +270,21 @@ export const api = new Hono<AppEnv>()
       });
     });
     return c.json({ graph: await graphResponse(p.treeId, role) });
+  })
+
+  /** Tira a estrela de pessoa principal (a árvore fica sem pessoa principal). */
+  .delete("/trees/:id/root", async (c) => {
+    const treeId = c.req.param("id");
+    const role = await requireRole(c.var.user.id, treeId, "editor");
+    const [t] = await db.select({ root: trees.rootPersonId }).from(trees).where(eq(trees.id, treeId));
+    if (t.root) {
+      const names = await namesOf(db, [t.root]);
+      await db.transaction(async (tx) => {
+        await tx.update(trees).set({ rootPersonId: null }).where(eq(trees.id, treeId));
+        await audit(tx, { treeId, user: c.var.user, action: "person.root.remove", personId: t.root, meta: { personName: names[t.root!] } });
+      });
+    }
+    return c.json({ graph: await graphResponse(treeId, role) });
   })
 
   .post("/trees/:id/root/:personId", async (c) => {

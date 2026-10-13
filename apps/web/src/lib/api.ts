@@ -50,6 +50,7 @@ export const api = {
   changeRelation: (id: string, otherId: string, from: Relation, to: Relation) =>
     req<WithGraph>("POST", `/persons/${id}/relations/${otherId}/change`, { from, to }),
   setRoot: (treeId: string, personId: string) => req<WithGraph>("POST", `/trees/${treeId}/root/${personId}`),
+  clearRoot: (treeId: string) => req<WithGraph>("DELETE", `/trees/${treeId}/root`),
   uploadPhoto: (id: string, file: File) => {
     const fd = new FormData();
     fd.append("file", file);
