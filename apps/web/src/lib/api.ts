@@ -3,6 +3,7 @@ import type {
   Member,
   PersonInput,
   PersonPatch,
+  Relation,
   RelationInput,
   TreeGraph,
   TreeSummary,
@@ -44,8 +45,10 @@ export const api = {
     req<WithGraph & { personId: string }>("POST", `/trees/${treeId}/relations`, r),
   updatePerson: (id: string, p: PersonPatch) => req<WithGraph>("PATCH", `/persons/${id}`, p),
   deletePerson: (id: string) => req<WithGraph>("DELETE", `/persons/${id}`),
-  unlinkParents: (id: string) => req<WithGraph>("DELETE", `/persons/${id}/parents`),
-  unlinkPartner: (id: string, partnerId: string) => req<WithGraph>("DELETE", `/persons/${id}/partners/${partnerId}`),
+  removeRelation: (id: string, otherId: string, relation: Relation) =>
+    req<WithGraph>("DELETE", `/persons/${id}/relations/${otherId}?relation=${relation}`),
+  changeRelation: (id: string, otherId: string, from: Relation, to: Relation) =>
+    req<WithGraph>("POST", `/persons/${id}/relations/${otherId}/change`, { from, to }),
   setRoot: (treeId: string, personId: string) => req<WithGraph>("POST", `/trees/${treeId}/root/${personId}`),
   uploadPhoto: (id: string, file: File) => {
     const fd = new FormData();

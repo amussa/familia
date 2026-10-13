@@ -1,4 +1,4 @@
-import type { Person, RelationInput, TreeGraph, Union } from "@familia/shared";
+import type { Person, Relation, RelationInput, TreeGraph, Union } from "@familia/shared";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import type { Db, Tx } from "./db";
@@ -182,6 +182,61 @@ export async function applyRelation(tx: Tx, treeId: string, input: RelationInput
 
   await cleanupUnions(tx, treeId);
   return other;
+}
+
+/**
+ * Desfaz uma relação concreta: `otherId` é `relation` de `personId`
+ * (ex.: relation "parent" → otherId é pai/mãe de personId).
+ */
+export async function removeRelation(tx: Tx, treeId: string, personId: string, otherId: string, relation: Relation) {
+  const { unions: current } = await loadGraph(tx, treeId);
+  const g = new Graph(current);
+
+  switch (relation) {
+    case "parent":
+      await detachParent(tx, treeId, g, personId, otherId);
+      break;
+    case "child":
+      await detachParent(tx, treeId, g, otherId, personId);
+      break;
+    case "partner": {
+      // os filhos em comum ficam com personId
+      const shared = g.unionsOf(personId).filter((u) => u.partnerA === otherId || u.partnerB === otherId);
+      if (!shared.length) badRequest("Relação não encontrada");
+      for (const u of shared) {
+        const slot = u.partnerA === otherId ? { partnerA: null } : { partnerB: null };
+        await tx.update(unions).set(slot).where(eq(unions.id, u.id));
+      }
+      break;
+    }
+    case "sibling": {
+      // a outra pessoa sai do grupo de irmãos (e por isso deixa de ter estes pais)
+      const u = g.parentUnion(personId);
+      if (!u || !u.children.includes(otherId)) badRequest("Relação não encontrada");
+      await tx.delete(unionChildren).where(and(eq(unionChildren.unionId, u.id), eq(unionChildren.childId, otherId)));
+      break;
+    }
+  }
+  await cleanupUnions(tx, treeId);
+}
+
+/** Retira `parentId` dos pais de `childId`, sem mexer nos irmãos nem no outro progenitor. */
+async function detachParent(tx: Tx, treeId: string, g: Graph, childId: string, parentId: string) {
+  const u = g.parentUnion(childId);
+  if (!u || (u.partnerA !== parentId && u.partnerB !== parentId)) badRequest("Relação não encontrada");
+  const remaining = u.partnerA === parentId ? u.partnerB : u.partnerA;
+  if (u.children.length === 1) {
+    // filho único desta união: basta tirar o progenitor errado
+    const slot = u.partnerA === parentId ? { partnerA: null } : { partnerB: null };
+    await tx.update(unions).set(slot).where(eq(unions.id, u.id));
+  } else {
+    // os irmãos mantêm os dois pais; este filho passa a ter só o outro progenitor
+    await tx.delete(unionChildren).where(and(eq(unionChildren.unionId, u.id), eq(unionChildren.childId, childId)));
+    if (remaining) {
+      const theirs = g.unionsOf(remaining).find((x) => x.id !== u.id && (!x.partnerA || !x.partnerB));
+      await addChild(tx, theirs?.id ?? (await createUnion(tx, treeId, remaining)), childId);
+    }
+  }
 }
 
 /** Remove uniões que deixaram de ter significado. */

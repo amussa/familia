@@ -63,6 +63,13 @@ export function describe(e: AuditEntry): { text: string; details: string[] } {
       return { text: `desligou ${who} dos pais${m.parents?.length ? ` (${m.parents.join(" e ")})` : ""}`, details: [] };
     case "relation.remove.partner":
       return { text: `removeu a ligação de cônjuges entre ${who} e ${other}`, details: [] };
+    case "relation.remove":
+      return { text: `removeu a relação: ${who} como ${rel} de ${other}`, details: [] };
+    case "relation.change":
+      return {
+        text: `corrigiu a relação de ${who} com ${other}`,
+        details: [`${rel} → ${m.newRelation ? relationLabel[m.newRelation] : "?"}`],
+      };
     case "member.join":
       return { text: `juntou-se à árvore (${roleLabel[m.role ?? ""] ?? m.role})`, details: [] };
     case "member.remove":

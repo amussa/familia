@@ -48,6 +48,8 @@ export const relationInput = z
   });
 export type RelationInput = z.input<typeof relationInput>;
 
+export const relationChangeInput = z.object({ from: z.enum(RELATIONS), to: z.enum(RELATIONS) });
+
 export const treeInput = z.object({ name: z.string().trim().min(1).max(120) });
 
 export const inviteInput = z.object({ role: z.enum(["editor", "viewer"]).default("editor") });
@@ -141,6 +143,8 @@ export type AuditAction =
   | "relation.add"
   | "relation.remove.parents"
   | "relation.remove.partner"
+  | "relation.remove"
+  | "relation.change"
   | "member.join"
   | "member.remove"
   | "invite.create";
@@ -156,6 +160,8 @@ export interface AuditEntry {
     personName?: string;
     relatedName?: string;
     relation?: Relation;
+    /** em "relation.change": o tipo correto que substituiu `relation` */
+    newRelation?: Relation;
     changes?: Record<string, [unknown, unknown]>;
     parents?: string[];
     name?: string;

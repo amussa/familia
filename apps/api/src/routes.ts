@@ -2,6 +2,8 @@ import {
   fullName,
   inviteInput,
   personPatch,
+  RELATIONS,
+  relationChangeInput,
   relationInput,
   treeInput,
   type AuditEntry,
@@ -22,7 +24,7 @@ import { db } from "./db";
 import { audit, diff, namesOf, toEntry } from "./audit";
 import { auditLog, invites, persons, treeMembers, trees, unionChildren, unions, user } from "./db/schema";
 import { env } from "./env";
-import { applyRelation, badRequest, cleanupUnions, loadGraph } from "./graph";
+import { applyRelation, badRequest, cleanupUnions, loadGraph, removeRelation } from "./graph";
 
 function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
   const r = schema.safeParse(data);
@@ -221,6 +223,50 @@ export const api = new Hono<AppEnv>()
           meta: { personName: fullName(p), relatedName: names[other] },
         });
       }
+    });
+    return c.json({ graph: await graphResponse(p.treeId, role) });
+  })
+
+  /** Remove uma relação concreta: :otherId é `relation` de :id. */
+  .delete("/persons/:id/relations/:otherId", async (c) => {
+    const p = await personTree(c.req.param("id"));
+    const role = await requireRole(c.var.user.id, p.treeId, "editor");
+    const otherId = c.req.param("otherId");
+    const relation = parse(z.enum(RELATIONS), c.req.query("relation"));
+    await db.transaction(async (tx) => {
+      const names = await namesOf(tx, [p.id, otherId]);
+      await removeRelation(tx, p.treeId, p.id, otherId, relation);
+      await audit(tx, {
+        treeId: p.treeId,
+        user: c.var.user,
+        action: "relation.remove",
+        personId: otherId,
+        relatedPersonId: p.id,
+        meta: { relation, personName: names[otherId], relatedName: names[p.id] },
+      });
+    });
+    return c.json({ graph: await graphResponse(p.treeId, role) });
+  })
+
+  /** Corrige o tipo de relação (ex.: estava como filho, é irmão). Tudo ou nada. */
+  .post("/persons/:id/relations/:otherId/change", async (c) => {
+    const p = await personTree(c.req.param("id"));
+    const role = await requireRole(c.var.user.id, p.treeId, "editor");
+    const otherId = c.req.param("otherId");
+    const { from, to } = parse(relationChangeInput, await c.req.json());
+    if (from === to) badRequest("Escolha uma relação diferente");
+    await db.transaction(async (tx) => {
+      const names = await namesOf(tx, [p.id, otherId]);
+      await removeRelation(tx, p.treeId, p.id, otherId, from);
+      await applyRelation(tx, p.treeId, { relation: to, personId: p.id, existingId: otherId });
+      await audit(tx, {
+        treeId: p.treeId,
+        user: c.var.user,
+        action: "relation.change",
+        personId: otherId,
+        relatedPersonId: p.id,
+        meta: { relation: from, newRelation: to, personName: names[otherId], relatedName: names[p.id] },
+      });
     });
     return c.json({ graph: await graphResponse(p.treeId, role) });
   })

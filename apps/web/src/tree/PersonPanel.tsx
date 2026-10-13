@@ -1,6 +1,6 @@
 import { fullName, lifeSpan, type Person, type Relation, type TreeGraph } from "@familia/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, ChevronDown, History, MapPin, Pencil, Plus, Star, Trash2, Unlink, X } from "lucide-react";
+import { Camera, ChevronDown, History, MapPin, MoreHorizontal, Pencil, Plus, Star, Trash2, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { HistoryList } from "../components/History";
 import { Button, ErrorText, cx } from "../components/ui";
@@ -11,6 +11,7 @@ import { relatives } from "../lib/relations";
 import { useGraphMutation } from "./dialogs";
 import { Avatar } from "./nodes";
 import { PersonForm, toFormValues } from "./PersonForm";
+import { RelationDialog } from "./RelationDialog";
 
 export function PersonPanel({
   graph,
@@ -39,10 +40,11 @@ export function PersonPanel({
   const photo = useGraphMutation(treeId, (f: File) => api.uploadPhoto(person.id, f));
   const removePhoto = useGraphMutation(treeId, () => api.deletePhoto(person.id));
   const remove = useGraphMutation(treeId, () => api.deletePerson(person.id));
-  const unlinkParents = useGraphMutation(treeId, () => api.unlinkParents(person.id));
-  const unlinkPartner = useGraphMutation(treeId, (pid: string) => api.unlinkPartner(person.id, pid));
+  const [editRel, setEditRel] = useState<{ other: Person; relation: Relation } | null>(null);
   const setRoot = useGraphMutation(treeId, () => api.setRoot(treeId, person.id));
-  const error = photo.error ?? remove.error ?? unlinkParents.error ?? unlinkPartner.error ?? setRoot.error ?? removePhoto.error;
+  const error = photo.error ?? remove.error ?? setRoot.error ?? removePhoto.error;
+  // quem só pode ver não recebe o botão ⋯
+  const edit = (relation: Relation) => (canEdit ? (other: Person) => setEditRel({ other, relation }) : undefined);
 
   return (
     <aside
@@ -140,31 +142,20 @@ export function PersonPanel({
           people={rel.parents}
           onSelect={onSelect}
           onAdd={canEdit && rel.parents.length < 2 ? () => onAdd("parent") : undefined}
-          action={
-            canEdit && rel.parentUnion ? (
-              <IconBtn title="Desligar dos pais" onClick={() => confirm("Desligar esta pessoa dos pais?") && unlinkParents.mutate()}>
-                <Unlink size={14} />
-              </IconBtn>
-            ) : null
-          }
+          onEdit={edit("parent")}
         />
         <Group
           title="Cônjuges"
           people={rel.partners}
           onSelect={onSelect}
           onAdd={canEdit ? () => onAdd("partner") : undefined}
-          itemAction={
-            canEdit
-              ? (p) => (
-                  <IconBtn title="Remover ligação" onClick={() => confirm(`Remover a ligação com ${p.firstName}?`) && unlinkPartner.mutate(p.id)}>
-                    <Unlink size={14} />
-                  </IconBtn>
-                )
-              : undefined
-          }
+          onEdit={edit("partner")}
         />
-        <Group title="Filhos" people={rel.children} onSelect={onSelect} onAdd={canEdit ? () => onAdd("child") : undefined} />
-        <Group title="Irmãos" people={rel.siblings} onSelect={onSelect} onAdd={canEdit ? () => onAdd("sibling") : undefined} />
+        <Group title="Filhos" people={rel.children} onSelect={onSelect} onAdd={canEdit ? () => onAdd("child") : undefined} onEdit={edit("child")} />
+        <Group title="Irmãos" people={rel.siblings} onSelect={onSelect} onAdd={canEdit ? () => onAdd("sibling") : undefined} onEdit={edit("sibling")} />
+        {editRel && (
+          <RelationDialog graph={graph} person={person} other={editRel.other} relation={editRel.relation} onClose={() => setEditRel(null)} />
+        )}
 
         <section className="border-t border-line pt-3">
           <button
@@ -240,15 +231,14 @@ function Group({
   people,
   onSelect,
   onAdd,
-  action,
-  itemAction,
+  onEdit,
 }: {
   title: string;
   people: Person[];
   onSelect: (id: string) => void;
   onAdd?: () => void;
-  action?: ReactNode;
-  itemAction?: (p: Person) => ReactNode;
+  /** abre "corrigir relação"; ausente para quem só pode ver */
+  onEdit?: (p: Person) => void;
 }) {
   if (!people.length && !onAdd) return null;
   return (
@@ -256,7 +246,6 @@ function Group({
       <div className="flex items-center justify-between mb-1">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{title}</h3>
         <div className="flex items-center">
-          {action}
           {onAdd && (
             <IconBtn title={`Adicionar a ${title.toLowerCase()}`} onClick={onAdd}>
               <Plus size={15} />
@@ -275,7 +264,11 @@ function Group({
                   <span className="block text-xs text-muted">{lifeSpan(p)}</span>
                 </span>
               </button>
-              {itemAction?.(p)}
+              {onEdit && (
+                <IconBtn title={`Corrigir ou remover a relação com ${p.firstName}`} onClick={() => onEdit(p)}>
+                  <MoreHorizontal size={18} />
+                </IconBtn>
+              )}
             </li>
           ))}
         </ul>
