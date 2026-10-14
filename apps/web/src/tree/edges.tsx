@@ -1,12 +1,14 @@
 import { BaseEdge, type Edge, type EdgeProps } from "@xyflow/react";
 import { memo } from "react";
-import { UNION_SIZE } from "./layout";
+import { PERSON_H, PERSON_W, UNION_SIZE } from "./layout";
 
 export type FamilyEdgeData = {
   /** altura da linha horizontal deste casal (faixa própria) */
   busY?: number;
   /** pertence à pessoa selecionada: desenhada a verde */
   highlight?: boolean;
+  /** filho em coluna: x da linha vertical por onde a ligação desce até entrar pela esquerda */
+  stackX?: number;
 };
 type FamilyEdge = Edge<FamilyEdgeData>;
 
@@ -43,6 +45,18 @@ export const PartnerEdge = memo(function PartnerEdge({ id, sourceX, sourceY, tar
 /** Ponto da união → filho: desce até à faixa do casal, segue na horizontal e desce até ao filho. */
 export const ChildEdge = memo(function ChildEdge({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<FamilyEdge>) {
   const bus = data?.busY ?? targetY - 16;
+  if (data?.stackX !== undefined) {
+    // em coluna: desce pela linha vertical e entra no cartão pela esquerda
+    const midY = targetY + PERSON_H / 2;
+    const left = targetX - PERSON_W / 2;
+    return (
+      <BaseEdge
+        id={id}
+        path={rounded([[sourceX, sourceY], [sourceX, bus], [data.stackX, bus], [data.stackX, midY], [left, midY]])}
+        style={style(data.highlight)}
+      />
+    );
+  }
   // filho quase por baixo do ponto: curva suave em vez de um degrau minúsculo
   if (Math.abs(targetX - sourceX) < 2 * R) {
     const path = `M ${sourceX} ${sourceY} C ${sourceX} ${bus}, ${targetX} ${bus}, ${targetX} ${targetY}`;

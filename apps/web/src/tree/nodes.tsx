@@ -131,4 +131,9 @@ export const UnionNode = memo(function UnionNode() {
   );
 });
 
-export const nodeTypes = { person: PersonNode, union: UnionNode };
+/** Moldura de um casal desenhado na vertical (ensaio de formatos). */
+export const FrameNode = memo(function FrameNode({ data }: NodeProps<Node<{ w: number; h: number }, "frame">>) {
+  return <div className="rounded-[22px] border-2 border-brand/25 bg-brand-soft/40" style={{ width: data.w, height: data.h }} />;
+});
+
+export const nodeTypes = { person: PersonNode, union: UnionNode, frame: FrameNode };

@@ -15,7 +15,28 @@ export interface LayoutResult {
   unions: Map<string, { x: number; y: number }>;
   /** altura da linha horizontal que liga cada casal aos filhos */
   busY: Map<string, number>;
+  /** molduras dos casais desenhados na vertical */
+  frames: { id: string; x: number; y: number; w: number; h: number }[];
+  /** casais desenhados na vertical (sem linhas cônjuge → ponto: a moldura mostra o casal) */
+  verticalUnions: Set<string>;
+  /** pessoas a que a linha chega pela esquerda (em coluna): id → x da linha vertical */
+  stacked: Map<string, number>;
 }
+
+/** Formatos de visualização em ensaio. */
+export interface LayoutMode {
+  /** casais um por cima do outro, numa moldura */
+  couplesVertical: boolean;
+  /** irmãos sem descendência numa coluna por baixo dos pais */
+  leavesVertical: boolean;
+}
+export const DEFAULT_MODE: LayoutMode = { couplesVertical: false, leavesVertical: false };
+/** Espaço entre cônjuges empilhados. */
+const COUPLE_VGAP = 10;
+/** Espaço entre irmãos empilhados. */
+const STACK_GAP = 14;
+/** Recuo da coluna de irmãos (a linha vertical passa no recuo). */
+const STACK_INDENT = 32;
 
 
 /**
@@ -400,17 +421,25 @@ function placeRow(target: number[], widths: number[]) {
  * família a família, e filhos centrados por baixo dos pais. Várias passagens alternadas puxam cada
  * grupo de filhos para debaixo do ponto do casal e cada casal para cima do centro dos filhos.
  */
-export async function layoutTree(persons: Person[], unions: Union[]): Promise<LayoutResult> {
+export async function layoutTree(persons: Person[], unions: Union[], mode: LayoutMode = DEFAULT_MODE): Promise<LayoutResult> {
   const gen = generations(persons, unions);
   const blocks = coupleBlocks(persons, unions);
   const blockGen = (b: string[]) => Math.max(...b.map((id) => gen.get(id) ?? 0));
   const rows = familyOrder(blocks, unions, blockGen);
   const chains = orderRows(rows, blocks, unions); // filhos por baixo dos pais, casais e irmãos juntos
+  const parentUnion = new Map<string, Union>();
+  for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
+
+  // ---------- forma de cada bloco (casal na horizontal ou na vertical) ----------
+  const vertical = (bi: number) => mode.couplesVertical && blocks[bi].length === 2;
+  // na vertical, quem tem pais na árvore fica em cima (a linha dos pais chega-lhe por cima)
+  blocks.forEach((b, bi) => vertical(bi) && !parentUnion.has(b[0]) && parentUnion.has(b[1]) && b.reverse());
   const where = new Map<string, { block: number; index: number }>();
   blocks.forEach((b, bi) => b.forEach((id, i) => where.set(id, { block: bi, index: i })));
-  const slotX = (i: number) => i * (PERSON_W + COUPLE_GAP);
-  const width = (bi: number) => slotX(blocks[bi].length - 1) + PERSON_W;
-  const centerOf = (id: string) => x[where.get(id)!.block] + slotX(where.get(id)!.index) + PERSON_W / 2;
+  const pOff = (bi: number, i: number) =>
+    vertical(bi) ? { dx: 0, dy: i * (PERSON_H + COUPLE_VGAP) } : { dx: i * (PERSON_W + COUPLE_GAP), dy: 0 };
+  const bW = (bi: number) => (vertical(bi) ? PERSON_W : (blocks[bi].length - 1) * (PERSON_W + COUPLE_GAP) + PERSON_W);
+  const bH = (bi: number) => (vertical(bi) ? 2 * PERSON_H + COUPLE_VGAP : PERSON_H);
 
   // ponto de cada casal, relativo ao bloco
   const unionLocalX = new Map<string, number>();
@@ -418,57 +447,103 @@ export async function layoutTree(persons: Person[], unions: Union[]): Promise<La
   for (const u of unions) {
     const ps = [u.partnerA, u.partnerB].filter((p): p is string => !!p && where.has(p));
     if (!ps.length) continue;
-    const xs = ps.map((p) => slotX(where.get(p)!.index) + PERSON_W / 2);
-    unionLocalX.set(u.id, xs.reduce((a, b) => a + b, 0) / xs.length);
-    unionBlock.set(u.id, where.get(ps[0])!.block);
+    const bi = where.get(ps[0])!.block;
+    const xs = ps.map((p) => pOff(bi, where.get(p)!.index).dx + PERSON_W / 2);
+    unionLocalX.set(u.id, xs.reduce((a, c) => a + c, 0) / xs.length);
+    unionBlock.set(u.id, bi);
   }
+
+  // ---------- unidades: um bloco, ou uma coluna de irmãos sem descendência ----------
+  type Unit = { blocks: number[]; off: Map<number, { dx: number; dy: number }>; w: number; h: number };
+  const hasKids = new Set(unions.filter((u) => u.children.length).flatMap((u) => [u.partnerA, u.partnerB]).filter(Boolean) as string[]);
+  const isLeaf = (bi: number) => blocks[bi].every((id) => !hasKids.has(id));
+  const familyOf = (bi: number) => blocks[bi].map((id) => parentUnion.get(id)).find(Boolean);
+  const unitOf = new Map<number, Unit>();
+  const unitRows: Unit[][] = rows.map(([, row]) => {
+    const units: Unit[] = [];
+    for (let i = 0; i < row.length; ) {
+      const fam = familyOf(row[i]);
+      if (mode.leavesVertical && fam && isLeaf(row[i])) {
+        const run: number[] = [];
+        for (let j = i; j < row.length && isLeaf(row[j]) && familyOf(row[j])?.id === fam.id; j++) run.push(row[j]);
+        if (run.length >= 2) {
+          const off = new Map<number, { dx: number; dy: number }>();
+          let y = 0;
+          for (const bi of run) {
+            off.set(bi, { dx: STACK_INDENT, dy: y });
+            y += bH(bi) + STACK_GAP;
+          }
+          const unit = { blocks: run, off, w: STACK_INDENT + Math.max(...run.map(bW)), h: y - STACK_GAP };
+          run.forEach((bi) => unitOf.set(bi, unit));
+          units.push(unit);
+          i += run.length;
+          continue;
+        }
+      }
+      const unit = { blocks: [row[i]], off: new Map([[row[i], { dx: 0, dy: 0 }]]), w: bW(row[i]), h: bH(row[i]) };
+      unitOf.set(row[i], unit);
+      units.push(unit);
+      i++;
+    }
+    return units;
+  });
+  // cadeias de famílias (para a pesquisa de trocas) em unidades
+  const unitChains: Unit[][][] = chains.map((cs) => {
+    const seen = new Set<Unit>();
+    return cs
+      .map((c) => c.map((bi) => unitOf.get(bi)!).filter((un) => !seen.has(un) && (seen.add(un), true)))
+      .filter((c) => c.length);
+  });
+
+  // ---------- posições horizontais ----------
+  const x = new Map<Unit, number>();
+  const blockX = (bi: number) => x.get(unitOf.get(bi)!)! + unitOf.get(bi)!.off.get(bi)!.dx;
+  const centerOf = (id: string) => blockX(where.get(id)!.block) + pOff(where.get(id)!.block, where.get(id)!.index).dx + PERSON_W / 2;
   const familyUnions = unions.filter((u) => unionLocalX.has(u.id) && u.children.some((c) => where.has(c)));
-  const unionX = (u: Union) => x[unionBlock.get(u.id)!] + unionLocalX.get(u.id)!;
-  const groupCenter = (u: Union, row?: Set<number>) => {
-    const xs = u.children.filter((c) => where.has(c) && (!row || row.has(where.get(c)!.block))).map(centerOf);
+  const unionX = (u: Union) => blockX(unionBlock.get(u.id)!) + unionLocalX.get(u.id)!;
+  const groupCenter = (u: Union, inRow?: Set<Unit>) => {
+    const xs = u.children.filter((c) => where.has(c) && (!inRow || inRow.has(unitOf.get(where.get(c)!.block)!))).map(centerOf);
     return xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : null;
   };
-
-  const x = new Array<number>(blocks.length).fill(0);
-
-  const settle = (row: number[], shift: Map<number, number[]>) => {
-    const target = row.map((bi) => {
-      const d = shift.get(bi);
-      return x[bi] + (d?.length ? d.reduce((a, b) => a + b, 0) / d.length : 0);
+  const settle = (row: Unit[], shift: Map<Unit, number[]>) => {
+    const target = row.map((un) => {
+      const d = shift.get(un);
+      return x.get(un)! + (d?.length ? d.reduce((a, c) => a + c, 0) / d.length : 0);
     });
-    placeRow(target, row.map(width)).forEach((v, i) => (x[row[i]] = v));
+    placeRow(target, row.map((un) => un.w)).forEach((v, i) => x.set(row[i], v));
   };
   const down = () => {
-    for (const [, row] of rows) {
+    for (const row of unitRows) {
       const inRow = new Set(row);
-      const shift = new Map<number, number[]>();
+      const shift = new Map<Unit, number[]>();
       for (const u of familyUnions) {
         const gc = groupCenter(u, inRow);
         if (gc === null) continue;
         const d = unionX(u) - gc;
         for (const c of u.children) {
-          const bi = where.get(c)?.block;
-          if (bi !== undefined && inRow.has(bi)) shift.set(bi, [...(shift.get(bi) ?? []), d]);
+          const un = where.has(c) ? unitOf.get(where.get(c)!.block) : undefined;
+          if (un && inRow.has(un)) shift.set(un, [...(shift.get(un) ?? []), d]);
         }
       }
       settle(row, shift);
     }
   };
   const up = () => {
-    for (const [, row] of [...rows].reverse()) {
-      const shift = new Map<number, number[]>();
+    for (const row of [...unitRows].reverse()) {
+      const inRow = new Set(row);
+      const shift = new Map<Unit, number[]>();
       for (const u of familyUnions) {
-        const bi = unionBlock.get(u.id)!;
-        if (!row.includes(bi)) continue;
+        const un = unitOf.get(unionBlock.get(u.id)!)!;
+        if (!inRow.has(un)) continue;
         const gc = groupCenter(u);
-        if (gc !== null) shift.set(bi, [...(shift.get(bi) ?? []), gc - unionX(u)]);
+        if (gc !== null) shift.set(un, [...(shift.get(un) ?? []), gc - unionX(u)]);
       }
       settle(row, shift);
     }
   };
   const place = () => {
     // posição inicial: cada linha encostada à esquerda
-    for (const [, row] of rows) row.forEach((bi, i) => (x[bi] = i === 0 ? 0 : x[row[i - 1]] + width(row[i - 1]) + BLOCK_GAP));
+    for (const row of unitRows) row.forEach((un, i) => x.set(un, i === 0 ? 0 : x.get(row[i - 1])! + row[i - 1].w + BLOCK_GAP));
     for (let i = 0; i < 8; i++) {
       down();
       up();
@@ -482,15 +557,13 @@ export async function layoutTree(persons: Person[], unions: Union[]): Promise<La
       return acc + (gc === null ? 0 : Math.abs(gc - unionX(u)));
     }, 0);
 
-  // pesquisa de trocas: troca grupos de famílias vizinhos numa linha se os filhos ficarem,
-  // no total, mais perto dos pais (resolve conflitos que a ordenação sozinha não resolve)
+  // pesquisa de trocas: move grupos de famílias numa linha se os filhos ficarem, no total, mais perto dos pais
   place();
   let best = cost();
   for (let round = 0, improved = true; improved && round < 4; round++) {
     improved = false;
-    rows.forEach(([, row], k) => {
-      const cs = chains[k];
-      // move cada grupo de famílias para a melhor posição da linha
+    unitRows.forEach((row, k) => {
+      const cs = unitChains[k];
       for (let i = 0; i < cs.length; i++)
         for (let j = 0; j < cs.length; j++) {
           if (j === i) continue;
@@ -512,14 +585,25 @@ export async function layoutTree(persons: Person[], unions: Union[]): Promise<La
   }
   place();
 
-  const minGen = Math.min(...rows.map(([g]) => g));
-  const rowY = (g: number) => (g - minGen) * (PERSON_H + ROW_GAP);
-  const out: LayoutResult = { persons: new Map(), unions: new Map(), busY: new Map() };
-  blocks.forEach((b, bi) => b.forEach((id, i) => out.persons.set(id, { x: x[bi] + slotX(i), y: rowY(blockGen(b)) })));
+  // ---------- posições verticais: cada linha tem a altura da sua unidade mais alta ----------
+  const rowY: number[] = [];
+  unitRows.forEach((row, k) => {
+    const prevH = k === 0 ? 0 : Math.max(PERSON_H, ...unitRows[k - 1].map((un) => un.h));
+    rowY.push(k === 0 ? 0 : rowY[k - 1] + prevH + ROW_GAP);
+  });
+  const rowOfUnit = new Map<Unit, number>();
+  unitRows.forEach((row, k) => row.forEach((un) => rowOfUnit.set(un, k)));
+  const blockY = (bi: number) => rowY[rowOfUnit.get(unitOf.get(bi)!)!] + unitOf.get(bi)!.off.get(bi)!.dy;
+
+  const out: LayoutResult = { persons: new Map(), unions: new Map(), busY: new Map(), frames: [], verticalUnions: new Set(), stacked: new Map() };
+  blocks.forEach((b, bi) =>
+    b.forEach((id, i) => out.persons.set(id, { x: blockX(bi) + pOff(bi, i).dx, y: blockY(bi) + pOff(bi, i).dy })),
+  );
   for (const u of unions) {
     if (unionLocalX.has(u.id)) {
       const bi = unionBlock.get(u.id)!;
-      out.unions.set(u.id, { x: unionX(u) - UNION_SIZE / 2, y: rowY(blockGen(blocks[bi])) + PERSON_H + UNION_DROP });
+      out.unions.set(u.id, { x: unionX(u) - UNION_SIZE / 2, y: blockY(bi) + bH(bi) + UNION_DROP });
+      if (vertical(bi) && u.partnerA && u.partnerB) out.verticalUnions.add(u.id);
     } else if (u.children.some((c) => where.has(c))) {
       // irmãos sem pais conhecidos: ponto por cima do grupo
       const kids = u.children.filter((c) => out.persons.has(c)).map((c) => out.persons.get(c)!);
@@ -527,6 +611,17 @@ export async function layoutTree(persons: Person[], unions: Union[]): Promise<La
       out.unions.set(u.id, { x: cx - UNION_SIZE / 2, y: Math.min(...kids.map((k) => k.y)) - ROW_GAP / 2 });
     }
   }
+  blocks.forEach((b, bi) => {
+    if (vertical(bi)) {
+      out.frames.push({ id: `f${bi}`, x: blockX(bi) - 8, y: blockY(bi) - 8, w: PERSON_W + 16, h: bH(bi) + 16 });
+      // quem está em baixo e tem pais na árvore recebe a linha pela esquerda (não atravessa o cartão de cima)
+      if (parentUnion.has(b[1])) out.stacked.set(b[1], blockX(bi) - 16);
+    }
+    const un = unitOf.get(bi)!;
+    if (un.blocks.length > 1)
+      // coluna de irmãos: a linha desce pelo recuo e entra em cada cartão pela esquerda
+      for (const id of b) if (parentUnion.has(id) && !out.stacked.has(id)) out.stacked.set(id, x.get(un)! + STACK_INDENT / 2);
+  });
   assignBusLanes(unions, out);
   return out;
 }

@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { LinkDialog, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
-import { layoutTree, PERSON_H, PERSON_W } from "./layout";
+import { layoutTree, PERSON_H, PERSON_W, type LayoutMode } from "./layout";
 import { nodeTypes, TreeActionsContext, type TreeActions } from "./nodes";
 import { PersonForm, toFormValues } from "./PersonForm";
 import { PersonPanel } from "./PersonPanel";
@@ -44,6 +44,7 @@ function Editor({ graph }: { graph: TreeGraph }) {
   const [linkReq, setLinkReq] = useState<{ from: string; to: string } | null>(null);
   const [animate, setAnimate] = useState(false);
   const [showNewPerson, setShowNewPerson] = useState(false);
+  const [format, setFormat] = useFormat();
   const [describeFor, setDescribeFor] = useState<string | null>(null);
   const describe = canEdit && graph.aiEnabled ? (id: string) => () => setDescribeFor(id) : () => undefined;
   const isMobile = useIsMobile();
@@ -66,10 +67,21 @@ function Editor({ graph }: { graph: TreeGraph }) {
   // reorganiza a árvore sempre que os dados mudam
   useEffect(() => {
     let cancelled = false;
-    layoutTree(graph.persons, graph.unions).then((pos) => {
+    layoutTree(graph.persons, graph.unions, FORMATS[format].mode).then((pos) => {
       if (cancelled) return;
       const linked = new Set(graph.unions.flatMap((u) => [u.partnerA, u.partnerB, ...u.children]));
       setNodes([
+        // molduras dos casais na vertical (por trás dos cartões)
+        ...pos.frames.map<Node>((f) => ({
+          id: f.id,
+          type: "frame",
+          position: { x: f.x, y: f.y },
+          data: { w: f.w, h: f.h },
+          selectable: false,
+          focusable: false,
+          draggable: false,
+          zIndex: -1,
+        })),
         ...graph.persons.map<Node>((p) => ({
           id: p.id,
           type: "person",
@@ -87,7 +99,8 @@ function Editor({ graph }: { graph: TreeGraph }) {
       ]);
       setEdges(
         graph.unions.flatMap((u) => [
-          ...[u.partnerA, u.partnerB]
+          // casal na vertical: a moldura já mostra o casal, sem linhas cônjuge → ponto
+          ...(pos.verticalUnions.has(u.id) ? [] : [u.partnerA, u.partnerB])
             .filter((p): p is string => !!p)
             .map<Edge>((p) => ({ id: `${p}>${u.id}`, source: p, sourceHandle: "b", target: u.id, targetHandle: "t", type: "partner", selectable: false })),
           ...u.children.map<Edge>((c) => ({
@@ -97,7 +110,7 @@ function Editor({ graph }: { graph: TreeGraph }) {
             target: c,
             targetHandle: "t",
             type: "child",
-            data: { busY: pos.busY.get(u.id) },
+            data: { busY: pos.busY.get(u.id), stackX: pos.stacked.get(c) },
             selectable: false,
           })),
         ]),
@@ -106,7 +119,7 @@ function Editor({ graph }: { graph: TreeGraph }) {
     return () => {
       cancelled = true;
     };
-  }, [graph]);
+  }, [graph, format]);
 
   // depois do layout: enquadra a árvore na primeira vez, ou centra a pessoa acabada de criar
   useEffect(() => {
@@ -232,6 +245,8 @@ function Editor({ graph }: { graph: TreeGraph }) {
             )}
           </div>
         )}
+
+        {graph.persons.length > 0 && <FormatPicker value={format} onChange={setFormat} />}
 
         {graph.persons.length > 0 && canEdit && !selected && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
@@ -408,5 +423,51 @@ function NewPersonDialog({ graph, onClose, onCreated }: { graph: TreeGraph; onCl
         }
       />
     </Modal>
+  );
+}
+
+// ---------- Ensaio de formatos de visualização ----------
+
+const FORMATS = {
+  atual: { label: "Atual", mode: { couplesVertical: false, leavesVertical: false } },
+  casais: { label: "Casais ↕", mode: { couplesVertical: true, leavesVertical: false } },
+  irmaos: { label: "Irmãos ↕", mode: { couplesVertical: false, leavesVertical: true } },
+  ambos: { label: "Ambos ↕", mode: { couplesVertical: true, leavesVertical: true } },
+} satisfies Record<string, { label: string; mode: LayoutMode }>;
+type Format = keyof typeof FORMATS;
+
+/** Formato escolhido, lembrado neste browser. */
+function useFormat() {
+  const [format, setFormat] = useState<Format>(() => {
+    try {
+      const v = localStorage.getItem("familia:formato");
+      return v && v in FORMATS ? (v as Format) : "atual";
+    } catch {
+      return "atual";
+    }
+  });
+  const set = (f: Format) => {
+    setFormat(f);
+    try {
+      localStorage.setItem("familia:formato", f);
+    } catch {}
+  };
+  return [format, set] as const;
+}
+
+function FormatPicker({ value, onChange }: { value: Format; onChange: (f: Format) => void }) {
+  return (
+    <div className="absolute top-[68px] left-3 z-10 flex items-center gap-1 rounded-xl border border-line bg-white/95 p-1 shadow-sm text-xs">
+      <span className="px-2 text-muted">Formato</span>
+      {(Object.keys(FORMATS) as Format[]).map((f) => (
+        <button
+          key={f}
+          onClick={() => onChange(f)}
+          className={cx("h-7 px-2.5 rounded-lg cursor-pointer", f === value ? "bg-brand text-white font-medium" : "text-ink hover:bg-paper")}
+        >
+          {FORMATS[f].label}
+        </button>
+      ))}
+    </div>
   );
 }
