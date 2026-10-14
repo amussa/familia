@@ -51,6 +51,8 @@ function Editor({ graph }: { graph: TreeGraph }) {
   // telemóvel: a barra de ações aparece primeiro; os detalhes abrem a pedido
   const [details, setDetails] = useState(false);
   const focusNext = useRef<string | "fit" | null>("fit");
+  // ao mudar de formato: pessoa de referência e onde estava no ecrã, para a vista não "saltar"
+  const keepInView = useRef<{ id: string; sx: number; sy: number } | null>(null);
 
   const focusPerson = useCallback(
     (id: string, zoom?: number) => {
@@ -133,6 +135,20 @@ function Editor({ graph }: { graph: TreeGraph }) {
   // depois do layout: enquadra a árvore na primeira vez, ou centra a pessoa acabada de criar
   useEffect(() => {
     if (!nodes.length) return;
+    const keep = keepInView.current;
+    keepInView.current = null;
+    if (keep) {
+      // mesma pessoa no mesmo sítio do ecrã, com o mesmo zoom
+      const n = nodes.find((x) => x.id === keep.id);
+      if (n) {
+        const { zoom } = rf.getViewport();
+        rf.setViewport(
+          { x: keep.sx - (n.position.x + PERSON_W / 2) * zoom, y: keep.sy - (n.position.y + PERSON_H / 2) * zoom, zoom },
+          { duration: 350 },
+        );
+      }
+      return;
+    }
     const target = focusNext.current;
     focusNext.current = null;
     requestAnimationFrame(() => {
@@ -255,7 +271,32 @@ function Editor({ graph }: { graph: TreeGraph }) {
           </div>
         )}
 
-        {graph.persons.length > 0 && <FormatPicker value={format} onChange={setFormat} />}
+        {graph.persons.length > 0 && (
+          <FormatPicker
+            value={format}
+            onChange={(f) => {
+              if (f === format) return;
+              // referência: a pessoa selecionada ou a mais perto do centro do ecrã
+              const pane = document.querySelector(".react-flow")?.getBoundingClientRect();
+              const { x: vx, y: vy, zoom } = rf.getViewport();
+              const center = pane ? { x: (pane.width / 2 - vx) / zoom, y: (pane.height / 2 - vy) / zoom } : { x: 0, y: 0 };
+              const people = nodes.filter((n) => n.type === "person");
+              const anchor =
+                people.find((n) => n.id === selectedId) ??
+                people.reduce<Node | undefined>((best, n) => {
+                  const d = (m: Node) => Math.hypot(m.position.x + PERSON_W / 2 - center.x, m.position.y + PERSON_H / 2 - center.y);
+                  return !best || d(n) < d(best) ? n : best;
+                }, undefined);
+              if (anchor)
+                keepInView.current = {
+                  id: anchor.id,
+                  sx: (anchor.position.x + PERSON_W / 2) * zoom + vx,
+                  sy: (anchor.position.y + PERSON_H / 2) * zoom + vy,
+                };
+              setFormat(f);
+            }}
+          />
+        )}
 
         {graph.persons.length > 0 && canEdit && !selected && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
