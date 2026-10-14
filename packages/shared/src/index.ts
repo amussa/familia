@@ -54,6 +54,7 @@ export const relationChangeInput = z.object({ from: z.enum(RELATIONS), to: z.enu
 export const treeInput = z.object({ name: z.string().trim().min(1).max(120) });
 
 export const inviteInput = z.object({ role: z.enum(["editor", "viewer"]).default("editor") });
+export const joinLinkInput = z.object({ role: z.enum(["editor", "viewer"]).optional(), regenerate: z.boolean().optional() });
 
 export interface Person {
   id: string;
@@ -83,6 +84,8 @@ export interface TreeSummary {
   name: string;
   role: Role;
   rootPersonId: string | null;
+  /** só para o dono: pedidos de senha nova por tratar */
+  pendingResets?: number;
 }
 
 // tudo o que não cabe nestes tipos vai para o campo genérico da pessoa ("Outras informações" = notes)
@@ -118,8 +121,11 @@ export interface TreeGraph {
 export interface Member {
   userId: string;
   name: string;
-  email: string;
+  /** telefone (+258 …) ou email */
+  identifier: string;
   role: Role;
+  /** pediu uma senha nova e ainda não foi tratado */
+  resetRequested: boolean;
 }
 
 export function fullName(p: { firstName: string; lastName?: string | null }) {
@@ -131,28 +137,6 @@ export function lifeSpan(p: Pick<Person, "birthDate" | "deathDate">) {
   const d = p.deathDate?.slice(0, 4);
   if (!b && !d) return "";
   return d ? `${b ?? "?"} – ${d}` : `n. ${b}`;
-}
-
-// ---------- Palavras-passe ----------
-
-const COMMON_PASSWORDS = new Set([
-  "12345678", "123456789", "1234567890", "87654321", "11111111", "00000000", "12341234", "11223344",
-  "password", "password1", "password123", "passw0rd", "qwerty123", "qwertyuiop", "abc12345", "abcd1234",
-  "iloveyou", "welcome1", "admin123", "letmein1", "senha123", "senha1234", "palavrapasse", "mocambique",
-  "mozambique", "maputo123", "familia123", "familia1", "benfica1", "sporting1", "football1", "123qweasd",
-]);
-
-export const PASSWORD_MIN = 10;
-
-/** Regras ainda por cumprir (lista vazia = palavra-passe aceite). Usada no servidor e no formulário. */
-export function passwordProblems(pw: string, email?: string) {
-  const problems: string[] = [];
-  if (pw.length < PASSWORD_MIN) problems.push(`Pelo menos ${PASSWORD_MIN} caracteres`);
-  if (!/[a-zà-ÿ]/i.test(pw) || !/\d/.test(pw)) problems.push("Letras e números");
-  if (/^(.)\1+$/.test(pw) || COMMON_PASSWORDS.has(pw.toLowerCase())) problems.push("Não pode ser uma palavra-passe comum");
-  const user = email?.split("@")[0]?.toLowerCase();
-  if (user && user.length >= 4 && pw.toLowerCase().includes(user)) problems.push("Não pode conter o seu email");
-  return problems;
 }
 
 // ---------- Histórico ----------
@@ -177,7 +161,8 @@ export type AuditAction =
   | "relation.change"
   | "member.join"
   | "member.remove"
-  | "invite.create";
+  | "invite.create"
+  | "member.password_link";
 
 export interface AuditEntry {
   id: string;
@@ -314,3 +299,35 @@ export const applyPlanInput = z.object({
     .max(100),
 });
 export type ApplyPlanInput = z.input<typeof applyPlanInput>;
+
+// ---------- Identificador da conta: email ou telefone ----------
+
+/** Contas por telefone usam um email técnico neste domínio (nunca recebe mensagens). */
+export const PHONE_DOMAIN = "telefone.familia.app.co.mz";
+
+/**
+ * "84 123 4567", "+258 84 123 4567", "00258841234567" → "258841234567".
+ * Números moçambicanos de 9 dígitos (8x…) recebem o indicativo 258.
+ */
+export function normalizePhone(input: string) {
+  let d = input.replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.length === 9 && d.startsWith("8")) d = `258${d}`;
+  return d.length >= 8 && d.length <= 15 ? d : null;
+}
+
+/** Converte o que a pessoa escreveu no email usado para entrar (real ou técnico). */
+export function identifierToEmail(input: string): { email: string; kind: "email" | "phone" } | null {
+  const v = input.trim().toLowerCase();
+  if (v.includes("@")) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? { email: v, kind: "email" } : null;
+  const phone = normalizePhone(v);
+  return phone ? { email: `${phone}@${PHONE_DOMAIN}`, kind: "phone" } : null;
+}
+
+/** Como mostrar o identificador: "+258 84 123 4567" ou o email. */
+export function displayIdentifier(email: string) {
+  if (!email.endsWith(`@${PHONE_DOMAIN}`)) return email;
+  const d = email.split("@")[0];
+  if (d.startsWith("258") && d.length === 12) return `+258 ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8)}`;
+  return `+${d}`;
+}

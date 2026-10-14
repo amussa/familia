@@ -83,6 +83,8 @@ export function describe(e: AuditEntry): { text: string; details: string[] } {
     }
     case "member.join":
       return { text: `juntou-se à árvore (${roleLabel[m.role ?? ""] ?? m.role})`, details: [] };
+    case "member.password_link":
+      return { text: `criou um link de senha nova para ${m.memberName}`, details: [] };
     case "member.remove":
       return { text: `removeu ${m.memberName} da árvore`, details: [] };
     case "invite.create":

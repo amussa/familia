@@ -1,9 +1,9 @@
 import type { TreeSummary } from "@familia/shared";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, History, LogOut, Pencil, Trash2, Users } from "lucide-react";
+import { Check, ChevronDown, Copy, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../components/ui";
-import { api } from "../lib/api";
+import { api, whatsappUrl } from "../lib/api";
 import { signOut, useSession } from "../lib/auth";
 import { HistoryList } from "../components/History";
 import { TreeEditor } from "../tree/TreeEditor";
@@ -20,7 +20,8 @@ function readLastTree() {
 
 export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const qc = useQueryClient();
-  const trees = useQuery({ queryKey: ["trees"], queryFn: api.trees });
+  // atualiza de vez em quando (ex.: pedidos de senha nova para o dono)
+  const trees = useQuery({ queryKey: ["trees"], queryFn: api.trees, refetchInterval: 60_000 });
   const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? readLastTree());
   // diálogo Família aberto num dos separadores
   const [share, setShare] = useState<"members" | "activity" | null>(null);
@@ -83,9 +84,17 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
         />
         <div className="flex-1" />
         {current && (
-          <Button variant="secondary" className="h-9 px-3" onClick={() => setShare("members")}>
+          <Button variant="secondary" className="relative h-9 px-3" onClick={() => setShare("members")}>
             <Users size={16} />
             <span className="hidden sm:inline">Família</span>
+            {!!current.pendingResets && (
+              <span
+                className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-[11px] font-semibold grid place-items-center"
+                title="Pedidos de senha nova"
+              >
+                {current.pendingResets}
+              </span>
+            )}
           </Button>
         )}
         <UserMenu />
@@ -256,15 +265,17 @@ function ShareDialog({
   const session = useSession();
   const isOwner = tree.role === "owner";
   const members = useQuery({ queryKey: ["members", tree.id], queryFn: () => api.members(tree.id) });
-  const [role, setRole] = useState<"editor" | "viewer">("editor");
-  const [copied, setCopied] = useState(false);
-  const invite = useMutation({ mutationFn: () => api.createInvite(tree.id, role) });
+  const [resetLink, setResetLink] = useState<{ userId: string; url: string } | null>(null);
   const remove = useMutation({
     mutationFn: (userId: string) => api.removeMember(tree.id, userId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["members", tree.id] });
       qc.invalidateQueries({ queryKey: ["activity", tree.id] });
     },
+  });
+  const passwordLink = useMutation({
+    mutationFn: (userId: string) => api.passwordLink(tree.id, userId),
+    onSuccess: (r, userId) => setResetLink({ userId, url: r.url }),
   });
   const [tab, setTab] = useState(initialTab);
 
@@ -283,72 +294,140 @@ function ShareDialog({
       {tab === "activity" ? (
         <Activity treeId={tree.id} />
       ) : (
-      <div className="space-y-5">
-        <ul className="space-y-1">
-          {members.data?.map((m) => (
-            <li key={m.userId} className="flex items-center gap-3 py-1.5">
-              <span className="w-8 h-8 rounded-full bg-brand-soft text-brand grid place-items-center text-sm font-semibold">
-                {m.name.slice(0, 1).toUpperCase()}
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm font-medium truncate">{m.name}</span>
-                <span className="block text-xs text-muted truncate">{m.email}</span>
-              </span>
-              <span className="text-xs text-muted">{roleLabel[m.role]}</span>
-              {isOwner && m.userId !== session.data?.user.id && (
-                <button
-                  onClick={() => confirm(`Remover ${m.name}?`) && remove.mutate(m.userId)}
-                  className="p-1.5 rounded-lg text-muted hover:text-red-700 hover:bg-red-50 cursor-pointer"
-                  aria-label="Remover"
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-5">
+          {isOwner && <JoinLinkCard tree={tree} />}
 
-        {isOwner && (
-          <div className="space-y-3 border-t border-line pt-4">
-            <h3 className="text-sm font-semibold">Convidar familiares</h3>
-            <p className="text-sm text-muted">Gere uma ligação e envie-a por WhatsApp ou email. É válida durante 14 dias.</p>
-            <Segmented
-              value={role}
-              onChange={(r) => {
-                setRole(r);
-                invite.reset();
-              }}
-              options={[
-                { value: "editor", label: "Pode editar" },
-                { value: "viewer", label: "Só ver" },
-              ]}
-            />
-            {invite.data ? (
-              <div className="flex gap-2">
-                <Input readOnly value={invite.data.url} onFocus={(e) => e.target.select()} />
-                <Button
-                  variant="secondary"
-                  className={cx("shrink-0", copied && "text-brand")}
-                  onClick={() => {
-                    navigator.clipboard?.writeText(invite.data!.url);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 2000);
-                  }}
-                >
-                  {copied ? <Check size={16} /> : <Copy size={16} />}
-                </Button>
+          <section className="space-y-1">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted mb-1">Quem já faz parte ({members.data?.length ?? "…"})</h3>
+            {members.data?.map((m) => (
+              <div key={m.userId} className={cx("rounded-2xl p-2 -mx-2", m.resetRequested && "bg-amber-50")}>
+                <div className="flex items-center gap-3">
+                  <span className="w-9 h-9 shrink-0 rounded-full bg-brand-soft text-brand grid place-items-center text-sm font-semibold">
+                    {m.name.trim().slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-medium truncate">{m.name.replace(/\s+/g, " ")}</span>
+                    <span className="block text-xs text-muted truncate">
+                      {m.identifier} · {roleLabel[m.role]}
+                    </span>
+                  </span>
+                  {isOwner && (
+                    <button
+                      onClick={() => passwordLink.mutate(m.userId)}
+                      className={cx(
+                        "shrink-0 flex items-center gap-1 rounded-lg px-2 h-8 text-xs cursor-pointer",
+                        m.resetRequested ? "bg-amber-500 text-white font-medium" : "text-muted hover:text-ink hover:bg-black/5",
+                      )}
+                      title="Criar um link para escolher uma senha nova"
+                    >
+                      <KeyRound size={14} /> Repor senha
+                    </button>
+                  )}
+                  {isOwner && m.userId !== session.data?.user.id && (
+                    <button
+                      onClick={() => confirm(`Remover ${m.name} da família?`) && remove.mutate(m.userId)}
+                      className="p-1.5 rounded-lg text-muted hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                      aria-label="Remover"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+                {m.resetRequested && resetLink?.userId !== m.userId && (
+                  <p className="text-xs text-amber-900 mt-1 ml-12">Esqueceu a senha e pediu ajuda.</p>
+                )}
+                {resetLink?.userId === m.userId && (
+                  <div className="mt-2 ml-12 space-y-2">
+                    <p className="text-xs text-muted">Envie este link a {m.name.split(" ")[0]}. Funciona uma vez, durante 7 dias.</p>
+                    <ShareButtons
+                      url={resetLink.url}
+                      message={`Olá ${m.name.split(" ")[0]}! Use este link para escolher uma senha nova na app da nossa família: ${resetLink.url}`}
+                    />
+                  </div>
+                )}
               </div>
-            ) : (
-              <Button className="w-full" onClick={() => invite.mutate()} disabled={invite.isPending}>
-                Gerar ligação de convite
-              </Button>
-            )}
-            <ErrorText error={invite.error} />
-          </div>
-        )}
-      </div>
+            ))}
+            <ErrorText error={passwordLink.error ?? remove.error} />
+          </section>
+        </div>
       )}
     </Modal>
+  );
+}
+
+/** Link público e permanente para entrar na família. */
+function JoinLinkCard({ tree }: { tree: TreeSummary }) {
+  const qc = useQueryClient();
+  const link = useQuery({ queryKey: ["join-link", tree.id], queryFn: () => api.joinLink(tree.id) });
+  const update = useMutation({
+    mutationFn: (body: { role?: "editor" | "viewer"; regenerate?: boolean }) => api.updateJoinLink(tree.id, body),
+    onSuccess: (r) => qc.setQueryData(["join-link", tree.id], r),
+  });
+  return (
+    <section className="rounded-2xl bg-brand-soft p-4 space-y-3">
+      <div>
+        <h3 className="font-semibold text-brand">Convidar familiares</h3>
+        <p className="text-sm text-ink/80">
+          Envie este link a quem quiser juntar à família. Quem o abrir entra com o telefone ou email e fica logo na árvore.
+        </p>
+      </div>
+      {link.data ? (
+        <>
+          <ShareButtons url={link.data.url} message={`Olá! Junta-te à árvore da nossa família «${tree.name}» 🌳 ${link.data.url}`} />
+          <div>
+            <p className="text-xs text-muted mb-1">Quem entra pelo link…</p>
+            <Segmented
+              value={link.data.role}
+              onChange={(role) => update.mutate({ role })}
+              options={[
+                { value: "editor", label: "pode editar" },
+                { value: "viewer", label: "só pode ver" },
+              ]}
+            />
+          </div>
+          <button
+            onClick={() => confirm("Gerar um link novo? O link atual deixa de funcionar.") && update.mutate({ regenerate: true })}
+            className="text-xs text-muted underline underline-offset-2 cursor-pointer"
+          >
+            Gerar link novo (o atual deixa de funcionar)
+          </button>
+        </>
+      ) : (
+        <p className="text-sm text-muted">A preparar o link…</p>
+      )}
+      <ErrorText error={link.error ?? update.error} />
+    </section>
+  );
+}
+
+/** Link + Copiar + WhatsApp */
+function ShareButtons({ url, message }: { url: string; message: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="space-y-2">
+      <Input readOnly value={url} onFocus={(e) => e.target.select()} className="bg-white text-sm" />
+      <div className="flex gap-2">
+        <Button
+          variant="secondary"
+          className={cx("flex-1", copied && "text-brand")}
+          onClick={() => {
+            navigator.clipboard?.writeText(url);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          }}
+        >
+          {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copiado" : "Copiar"}
+        </Button>
+        <a
+          href={whatsappUrl(message)}
+          target="_blank"
+          rel="noreferrer"
+          className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl h-11 sm:h-10 text-sm font-medium bg-[#25D366] text-white hover:brightness-95"
+        >
+          <MessageCircle size={16} /> WhatsApp
+        </a>
+      </div>
+    </div>
   );
 }
 

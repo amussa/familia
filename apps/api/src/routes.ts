@@ -1,6 +1,8 @@
 import {
   fullName,
+  displayIdentifier,
   inviteInput,
+  joinLinkInput,
   personPatch,
   RELATIONS,
   applyPlanInput,
@@ -17,7 +19,7 @@ import {
   type TreeGraph,
   type TreeSummary,
 } from "@familia/shared";
-import { and, desc, eq, gt, lt, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { randomBytes } from "node:crypto";
@@ -28,7 +30,20 @@ import { z } from "zod";
 import { requireRole, requireUser, type AppEnv } from "./access";
 import { db } from "./db";
 import { audit, diff, namesOf, toEntry } from "./audit";
-import { auditLog, descriptions, invites, personFacts, persons, treeMembers, trees, unionChildren, unions, user } from "./db/schema";
+import {
+  auditLog,
+  descriptions,
+  invites,
+  passwordResetRequests,
+  passwordResetTokens,
+  personFacts,
+  persons,
+  treeMembers,
+  trees,
+  unionChildren,
+  unions,
+  user,
+} from "./db/schema";
 import { env } from "./env";
 import { aiEnabled, checkRate, interpret, MODEL } from "./ai";
 import { applyRelation, badRequest, cleanupUnions, loadGraph, relationExists, removeRelation } from "./graph";
@@ -58,6 +73,26 @@ async function graphResponse(treeId: string, role: TreeSummary["role"]): Promise
   return { tree: { id: t.id, name: t.name, role, rootPersonId: t.rootPersonId }, aiEnabled: aiEnabled(), facts, ...g };
 }
 
+async function ensureJoinLink(treeId: string) {
+  let [t] = await db.select({ token: trees.joinToken, role: trees.joinRole }).from(trees).where(eq(trees.id, treeId));
+  if (!t.token) {
+    const token = randomBytes(12).toString("base64url");
+    await db.update(trees).set({ joinToken: token }).where(eq(trees.id, treeId));
+    t = { ...t, token };
+  }
+  return { url: `${env.APP_URL}/familia/${t.token}`, role: t.role };
+}
+
+/** Membros da árvore com pedido de senha nova por tratar. */
+async function pendingResetUsers(treeId: string) {
+  const rows = await db
+    .select({ userId: passwordResetRequests.userId })
+    .from(passwordResetRequests)
+    .innerJoin(treeMembers, and(eq(treeMembers.userId, passwordResetRequests.userId), eq(treeMembers.treeId, treeId)))
+    .where(isNull(passwordResetRequests.handledAt));
+  return new Set(rows.map((r) => r.userId));
+}
+
 async function personTree(personId: string) {
   const [p] = await db.select().from(persons).where(eq(persons.id, personId));
   if (!p) throw new HTTPException(404, { message: "Pessoa não encontrada" });
@@ -75,7 +110,11 @@ export const api = new Hono<AppEnv>()
       .innerJoin(trees, eq(trees.id, treeMembers.treeId))
       .where(eq(treeMembers.userId, c.var.user.id))
       .orderBy(trees.createdAt);
-    return c.json(rows satisfies TreeSummary[]);
+    // o dono vê quantos membros pediram uma senha nova
+    const out: TreeSummary[] = await Promise.all(
+      rows.map(async (t) => (t.role === "owner" ? { ...t, pendingResets: (await pendingResetUsers(t.id)).size } : t)),
+    );
+    return c.json(out);
   })
 
   .post("/trees", async (c) => {
@@ -532,13 +571,68 @@ export const api = new Hono<AppEnv>()
   // ---------- Membros e convites ----------
   .get("/trees/:id/members", async (c) => {
     const treeId = c.req.param("id");
-    await requireRole(c.var.user.id, treeId, "viewer");
+    const role = await requireRole(c.var.user.id, treeId, "viewer");
     const rows = await db
       .select({ userId: user.id, name: user.name, email: user.email, role: treeMembers.role })
       .from(treeMembers)
       .innerJoin(user, eq(user.id, treeMembers.userId))
       .where(eq(treeMembers.treeId, treeId));
-    return c.json(rows satisfies Member[]);
+    const pending = role === "owner" ? await pendingResetUsers(treeId) : new Set<string>();
+    return c.json(
+      rows.map(({ email, ...m }) => ({ ...m, identifier: displayIdentifier(email), resetRequested: pending.has(m.userId) })) satisfies Member[],
+    );
+  })
+
+  /** Link para um membro escolher uma senha nova (o dono envia-o, ex.: por WhatsApp). */
+  .post("/trees/:id/members/:userId/password-link", async (c) => {
+    const treeId = c.req.param("id");
+    await requireRole(c.var.user.id, treeId, "owner");
+    const target = c.req.param("userId");
+    const [m] = await db
+      .select({ name: user.name })
+      .from(treeMembers)
+      .innerJoin(user, eq(user.id, treeMembers.userId))
+      .where(and(eq(treeMembers.treeId, treeId), eq(treeMembers.userId, target)));
+    if (!m) throw new HTTPException(404, { message: "Membro não encontrado" });
+    const token = randomBytes(18).toString("base64url");
+    const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+    await db.insert(passwordResetTokens).values({ token, userId: target, createdBy: c.var.user.id, expiresAt });
+    await audit(db, { treeId, user: c.var.user, action: "member.password_link", meta: { memberName: m.name } });
+    return c.json({ url: `${env.APP_URL}/nova-senha/${token}`, expiresAt });
+  })
+
+  // ---------- Link público da família ----------
+  /** Link permanente para entrar na família (criado na primeira vez que o dono o pede). */
+  .get("/trees/:id/join-link", async (c) => {
+    const treeId = c.req.param("id");
+    await requireRole(c.var.user.id, treeId, "owner");
+    return c.json(await ensureJoinLink(treeId));
+  })
+
+  /** Muda o papel de quem entra pelo link, ou gera um link novo (o antigo deixa de funcionar). */
+  .post("/trees/:id/join-link", async (c) => {
+    const treeId = c.req.param("id");
+    await requireRole(c.var.user.id, treeId, "owner");
+    const input = parse(joinLinkInput, await c.req.json().catch(() => ({})));
+    const set: Partial<typeof trees.$inferInsert> = {};
+    if (input.role) set.joinRole = input.role;
+    if (input.regenerate) set.joinToken = randomBytes(12).toString("base64url");
+    if (Object.keys(set).length) await db.update(trees).set(set).where(eq(trees.id, treeId));
+    if (input.regenerate) await audit(db, { treeId, user: c.var.user, action: "invite.create", meta: { role: input.role } });
+    return c.json(await ensureJoinLink(treeId));
+  })
+
+  /** Entrar na família pelo link público. Quem já é membro entra direto. */
+  .post("/join/:token", async (c) => {
+    const [t] = await db.select().from(trees).where(eq(trees.joinToken, c.req.param("token")));
+    if (!t) throw new HTTPException(404, { message: "Este link já não é válido. Peça um link novo à família." });
+    const joined = await db
+      .insert(treeMembers)
+      .values({ treeId: t.id, userId: c.var.user.id, role: t.joinRole })
+      .onConflictDoNothing()
+      .returning({ userId: treeMembers.userId });
+    if (joined.length) await audit(db, { treeId: t.id, user: c.var.user, action: "member.join", meta: { role: t.joinRole } });
+    return c.json({ treeId: t.id });
   })
 
   .delete("/trees/:id/members/:userId", async (c) => {

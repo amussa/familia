@@ -74,6 +74,13 @@ export const api = {
     req<AuditEntry[]>("GET", `/trees/${treeId}/activity?limit=50${before ? `&before=${encodeURIComponent(before)}` : ""}`),
   personHistory: (id: string) => req<AuditEntry[]>("GET", `/persons/${id}/history`),
 
+  joinLink: (treeId: string) => req<{ url: string; role: "editor" | "viewer" }>("GET", `/trees/${treeId}/join-link`),
+  updateJoinLink: (treeId: string, body: { role?: "editor" | "viewer"; regenerate?: boolean }) =>
+    req<{ url: string; role: "editor" | "viewer" }>("POST", `/trees/${treeId}/join-link`, body),
+  joinTree: (token: string) => req<{ treeId: string }>("POST", `/join/${token}`),
+  passwordLink: (treeId: string, userId: string) =>
+    req<{ url: string; expiresAt: string }>("POST", `/trees/${treeId}/members/${userId}/password-link`),
+
   members: (treeId: string) => req<Member[]>("GET", `/trees/${treeId}/members`),
   removeMember: (treeId: string, userId: string) => req("DELETE", `/trees/${treeId}/members/${userId}`),
   createInvite: (treeId: string, role: "editor" | "viewer") =>
@@ -88,3 +95,19 @@ export const api = {
 
 export const photoUrl = (p: { id: string; updatedAt: string }) =>
   `/api/persons/${p.id}/photo?v=${encodeURIComponent(p.updatedAt)}`;
+
+/** Rotas sem sessão (entrar, link da família, nova senha). */
+export const publicApi = {
+  identify: (identifier: string) =>
+    req<
+      | { valid: false }
+      | { valid: true; kind: "email" | "phone"; email: string; exists: boolean; firstName: string | null }
+    >("POST", "/public/identify", { identifier }),
+  joinInfo: (token: string) => req<{ treeName: string; ownerName: string | null }>("GET", `/public/join/${token}`),
+  requestPassword: (identifier: string) => req<{ ok: true }>("POST", "/public/password/request", { identifier }),
+  passwordInfo: (token: string) => req<{ firstName: string; identifier: string }>("GET", `/public/password/${token}`),
+  setPassword: (token: string, password: string) => req<{ email: string }>("POST", `/public/password/${token}`, { password }),
+};
+
+/** Partilhar por WhatsApp (abre a app no telemóvel) */
+export const whatsappUrl = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;

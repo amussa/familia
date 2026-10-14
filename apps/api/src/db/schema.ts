@@ -70,6 +70,9 @@ export const trees = pgTable("trees", {
   id: id(),
   name: text("name").notNull(),
   rootPersonId: text("root_person_id"),
+  // link público e permanente para entrar na família (o dono pode gerar outro)
+  joinToken: text("join_token").unique(),
+  joinRole: roleEnum("join_role").notNull().default("editor"),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   ...timestamps,
 });
@@ -225,3 +228,25 @@ export const personFacts = pgTable(
   },
   (t) => [index("facts_person_idx").on(t.personId), index("facts_tree_idx").on(t.treeId)],
 );
+
+/** "Esqueci a senha": o pedido aparece aos donos das árvores de que a pessoa faz parte. */
+export const passwordResetRequests = pgTable("password_reset_requests", {
+  id: id(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  handledAt: timestamp("handled_at", { withTimezone: true }),
+});
+
+/** Link para escolher uma senha nova, criado pelo dono e enviado (ex.: por WhatsApp). */
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  token: text("token").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

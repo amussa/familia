@@ -9,6 +9,7 @@ import path from "node:path";
 import { auth } from "./auth";
 import { env } from "./env";
 import { runMigrations } from "./db/migrations";
+import { publicApi } from "./public";
 import { api } from "./routes";
 
 const app = new Hono();
@@ -16,6 +17,7 @@ app.use(logger());
 
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 app.get("/api/health", (c) => c.json({ ok: true }));
+app.route("/api/public", publicApi);
 app.route("/api", api);
 
 app.onError((err, c) => {
