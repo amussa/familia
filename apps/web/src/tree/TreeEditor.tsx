@@ -97,6 +97,7 @@ function Editor({ graph }: { graph: TreeGraph }) {
             target: c,
             targetHandle: "t",
             type: "child",
+            data: { busY: pos.busY.get(u.id) },
             selectable: false,
           })),
         ]),
@@ -125,6 +126,24 @@ function Editor({ graph }: { graph: TreeGraph }) {
   }, [nodes, focusPerson, rf, graph]);
 
   const selected = graph.persons.find((p) => p.id === selectedId) ?? null;
+  // linhas da pessoa selecionada (pais, cônjuges, filhos) ficam em destaque e por cima das outras
+  const shownEdges = useMemo(() => {
+    if (!selectedId) return edges;
+    const mine = new Set<string>();
+    for (const u of graph.unions) {
+      const partners = [u.partnerA, u.partnerB].filter((p): p is string => !!p);
+      if (u.children.includes(selectedId)) {
+        partners.forEach((p) => mine.add(`${p}>${u.id}`));
+        mine.add(`${u.id}>${selectedId}`);
+      }
+      if (partners.includes(selectedId)) {
+        partners.forEach((p) => mine.add(`${p}>${u.id}`));
+        u.children.forEach((c) => mine.add(`${u.id}>${c}`));
+      }
+    }
+    return edges.map((e) => (mine.has(e.id) ? { ...e, zIndex: 1, data: { ...e.data, highlight: true } } : e));
+  }, [edges, selectedId, graph.unions]);
+
   const shownNodes = useMemo(() => nodes.map((n) => (n.type === "person" ? { ...n, selected: n.id === selectedId } : n)), [nodes, selectedId]);
 
   const actions = useMemo<TreeActions>(
@@ -166,7 +185,7 @@ function Editor({ graph }: { graph: TreeGraph }) {
         <ReactFlow
           className={cx(animate && "tree-animate")}
           nodes={shownNodes}
-          edges={edges}
+          edges={shownEdges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           nodesDraggable={false}

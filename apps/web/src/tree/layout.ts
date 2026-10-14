@@ -8,6 +8,8 @@ export const UNION_SIZE = 10;
 export interface LayoutResult {
   persons: Map<string, { x: number; y: number }>;
   unions: Map<string, { x: number; y: number }>;
+  /** altura da linha horizontal que liga cada casal aos filhos */
+  busY: Map<string, number>;
 }
 
 // o ELK é grande: só é carregado quando a árvore é desenhada
@@ -77,7 +79,7 @@ export async function layoutTree(persons: Person[], unions: Union[]): Promise<La
       "elk.algorithm": "layered",
       "elk.direction": "DOWN",
       "elk.partitioning.activate": "true",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "34",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "44",
       "elk.spacing.nodeNode": "28",
       "elk.layered.spacing.edgeNodeBetweenLayers": "14",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
@@ -109,7 +111,7 @@ export async function layoutTree(persons: Person[], unions: Union[]): Promise<La
   };
 
   const res = await (await getElk()).layout(graph);
-  const out: LayoutResult = { persons: new Map(), unions: new Map() };
+  const out: LayoutResult = { persons: new Map(), unions: new Map(), busY: new Map() };
   const unionIds = new Set(unions.map((u) => u.id));
   for (const n of res.children ?? []) {
     (unionIds.has(n.id) ? out.unions : out.persons).set(n.id, { x: n.x ?? 0, y: n.y ?? 0 });
@@ -123,5 +125,38 @@ export async function layoutTree(persons: Person[], unions: Union[]): Promise<La
     const pos = out.unions.get(u.id);
     if (pos && centers.length) pos.x = centers.reduce((a, b) => a + b, 0) / centers.length - UNION_SIZE / 2;
   }
+  assignBusLanes(unions, out);
   return out;
+}
+
+/**
+ * Cada casal tem a sua linha horizontal até aos filhos. Quando as linhas de casais diferentes
+ * da mesma geração se sobrepõem, ficam a alturas diferentes ("faixas") para não se confundirem.
+ */
+function assignBusLanes(unions: Union[], out: LayoutResult) {
+  type Bus = { id: string; from: number; to: number; top: number; bottom: number; lane: number };
+  const rows = new Map<number, Bus[]>();
+  for (const u of unions) {
+    const pos = out.unions.get(u.id);
+    const kids = u.children.map((c) => out.persons.get(c)).filter((p): p is { x: number; y: number } => !!p);
+    if (!pos || !kids.length) continue;
+    const ux = pos.x + UNION_SIZE / 2;
+    const xs = [ux, ...kids.map((k) => k.x + PERSON_W / 2)];
+    const childTop = Math.min(...kids.map((k) => k.y));
+    const bus = { id: u.id, from: Math.min(...xs), to: Math.max(...xs), top: pos.y + UNION_SIZE + 6, bottom: childTop - 10, lane: 0 };
+    const key = Math.round(childTop);
+    rows.set(key, [...(rows.get(key) ?? []), bus]);
+  }
+  for (const buses of rows.values()) {
+    // atribuição gulosa de faixas: cada linha fica na primeira faixa livre
+    const laneEnds: number[] = [];
+    for (const b of [...buses].sort((a, c) => a.from - c.from)) {
+      let lane = laneEnds.findIndex((end) => end < b.from - 14);
+      if (lane === -1) lane = laneEnds.length;
+      laneEnds[lane] = b.to;
+      b.lane = lane;
+    }
+    const lanes = Math.max(1, laneEnds.length);
+    for (const b of buses) out.busY.set(b.id, b.top + ((b.bottom - b.top) * (b.lane + 1)) / (lanes + 1));
+  }
 }

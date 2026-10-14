@@ -1,17 +1,60 @@
-import { BaseEdge, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, type Edge, type EdgeProps } from "@xyflow/react";
 import { memo } from "react";
 import { UNION_SIZE } from "./layout";
 
+export type FamilyEdgeData = {
+  /** altura da linha horizontal deste casal (faixa própria) */
+  busY?: number;
+  /** pertence à pessoa selecionada: desenhada a verde */
+  highlight?: boolean;
+};
+type FamilyEdge = Edge<FamilyEdgeData>;
+
+const R = 8;
+
+/** Caminho ortogonal com cantos arredondados pelos pontos dados. */
+function rounded(points: [number, number][]) {
+  const pts = points.filter((p, i) => i === 0 || p[0] !== points[i - 1][0] || p[1] !== points[i - 1][1]);
+  let d = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1];
+    const [x, y] = pts[i];
+    const [nx, ny] = pts[i + 1];
+    const r = Math.min(R, Math.hypot(x - px, y - py) / 2, Math.hypot(nx - x, ny - y) / 2);
+    const ax = x - Math.sign(x - px) * r;
+    const ay = y - Math.sign(y - py) * r;
+    const bx = x + Math.sign(nx - x) * r;
+    const by = y + Math.sign(ny - y) * r;
+    d += ` L ${ax} ${ay} Q ${x} ${y} ${bx} ${by}`;
+  }
+  const last = pts[pts.length - 1];
+  return `${d} L ${last[0]} ${last[1]}`;
+}
+
+const style = (highlight?: boolean) =>
+  highlight ? { stroke: "var(--color-brand)", strokeWidth: 2.6 } : undefined;
+
 /** Cônjuge → ponto da união: desce a direito e segue na horizontal até ao ponto. */
-export const PartnerEdge = memo(function PartnerEdge({ id, sourceX, sourceY, targetX, targetY }: EdgeProps) {
+export const PartnerEdge = memo(function PartnerEdge({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<FamilyEdge>) {
   const y = targetY + UNION_SIZE / 2;
-  return <BaseEdge id={id} path={`M ${sourceX} ${sourceY} V ${y} H ${targetX}`} />;
+  return <BaseEdge id={id} path={rounded([[sourceX, sourceY], [sourceX, y], [targetX, y]])} style={style(data?.highlight)} />;
 });
 
-/** Ponto da união → filho: desce, ramifica na horizontal a meio caminho e desce até ao filho. */
-export const ChildEdge = memo(function ChildEdge({ id, sourceX, sourceY, targetX, targetY }: EdgeProps) {
-  const mid = targetY - 16;
-  return <BaseEdge id={id} path={`M ${sourceX} ${sourceY} V ${mid} H ${targetX} V ${targetY}`} />;
+/** Ponto da união → filho: desce até à faixa do casal, segue na horizontal e desce até ao filho. */
+export const ChildEdge = memo(function ChildEdge({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<FamilyEdge>) {
+  const bus = data?.busY ?? targetY - 16;
+  // filho quase por baixo do ponto: curva suave em vez de um degrau minúsculo
+  if (Math.abs(targetX - sourceX) < 2 * R) {
+    const path = `M ${sourceX} ${sourceY} C ${sourceX} ${bus}, ${targetX} ${bus}, ${targetX} ${targetY}`;
+    return <BaseEdge id={id} path={path} style={style(data?.highlight)} />;
+  }
+  return (
+    <BaseEdge
+      id={id}
+      path={rounded([[sourceX, sourceY], [sourceX, bus], [targetX, bus], [targetX, targetY]])}
+      style={style(data?.highlight)}
+    />
+  );
 });
 
 export const edgeTypes = { partner: PartnerEdge, child: ChildEdge };
