@@ -221,7 +221,7 @@ function Editor({ graph }: { graph: TreeGraph }) {
             <SearchBox graph={graph} onPick={select} onLocateRoot={() => graph.tree.rootPersonId && focusPerson(graph.tree.rootPersonId, 1)} />
             {canEdit && (
               <Button
-                className={cx("ml-auto shrink-0 shadow-md px-3 sm:px-4", selected && !isMobile && "md:mr-[388px]")}
+                className={cx("ml-auto shrink-0 shadow-md px-3 sm:px-4", selected && details && !isMobile && "md:mr-[388px]")}
                 onClick={() => setShowNewPerson(true)}
                 title="Adicionar uma pessoa ainda sem ligação"
                 aria-label="Adicionar pessoa"
@@ -256,7 +256,8 @@ function Editor({ graph }: { graph: TreeGraph }) {
 
         {graph.persons.length === 0 && <EmptyState graph={graph} onCreated={(id) => (focusNext.current = id)} />}
 
-        {selected && isMobile && !details && (
+        {/* primeiro o resumo compacto; o painel completo só abre em "Ver detalhes" */}
+        {selected && !details && (
           <MobileActionBar
             person={selected}
             canEdit={canEdit}
@@ -267,12 +268,12 @@ function Editor({ graph }: { graph: TreeGraph }) {
           />
         )}
 
-        {selected && (!isMobile || details) && (
+        {selected && details && (
           <PersonPanel
             key={selected.id}
             graph={graph}
             person={selected}
-            onClose={isMobile ? () => setDetails(false) : closeSelection}
+            onClose={() => setDetails(false)}
             onSelect={select}
             onAdd={(relation) => setAddReq({ personId: selected.id, relation })}
             onDescribe={describe(selected.id)}

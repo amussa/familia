@@ -10,7 +10,10 @@ const actions: { relation: Relation; label: string; icon: ReactNode }[] = [
   { relation: "sibling", label: "Irmão/ã", icon: <Users size={18} /> },
 ];
 
-/** No telemóvel: ações da pessoa selecionada numa barra fixa em baixo, com alvos grandes. */
+/**
+ * Resumo da pessoa selecionada (nome, "Ver detalhes", "Descrever a família").
+ * Telemóvel: barra fixa em baixo. Computador: cartão compacto no canto inferior direito.
+ */
 export function MobileActionBar({
   person,
   canEdit,
@@ -28,8 +31,9 @@ export function MobileActionBar({
   onClose: () => void;
 }) {
   return (
-    <div className="absolute inset-x-0 bottom-0 z-20 bg-white rounded-t-3xl border-t border-line shadow-[0_-8px_30px_rgba(0,0,0,0.12)] px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))]">
-      <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line" />
+    // telemóvel: barra presa em baixo; computador: cartão flutuante no canto, para sobrar espaço para a árvore
+    <div className="absolute inset-x-0 bottom-0 z-20 bg-white rounded-t-3xl border-t border-line shadow-[0_-8px_30px_rgba(0,0,0,0.12)] px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] md:inset-x-auto md:right-4 md:bottom-4 md:w-[360px] md:rounded-3xl md:border md:pt-3 md:pb-4 md:shadow-xl">
+      <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line md:hidden" />
       <div className="flex items-center gap-2">
         <button onClick={onDetails} className="flex-1 min-w-0 flex items-center gap-3 text-left py-1 cursor-pointer">
           <Avatar person={person} size={44} />
