@@ -99,10 +99,19 @@ function Editor({ graph }: { graph: TreeGraph }) {
       ]);
       setEdges(
         graph.unions.flatMap((u) => [
-          // casal na vertical: a moldura já mostra o casal, sem linhas cônjuge → ponto
+          // casal na vertical: a moldura já mostra o casal, sem linhas cônjuge → ponto;
+          // com vários cônjuges, cada casamento é um colchete até ao seu ponto do lado direito
           ...(pos.verticalUnions.has(u.id) ? [] : [u.partnerA, u.partnerB])
             .filter((p): p is string => !!p)
-            .map<Edge>((p) => ({ id: `${p}>${u.id}`, source: p, sourceHandle: "b", target: u.id, targetHandle: "t", type: "partner", selectable: false })),
+            .map<Edge>((p) => ({
+              id: `${p}>${u.id}`,
+              source: p,
+              sourceHandle: "b",
+              target: u.id,
+              targetHandle: "t",
+              type: pos.sideUnions.has(u.id) ? "partnerSide" : "partner",
+              selectable: false,
+            })),
           ...u.children.map<Edge>((c) => ({
             id: `${u.id}>${c}`,
             source: u.id,
@@ -429,10 +438,10 @@ function NewPersonDialog({ graph, onClose, onCreated }: { graph: TreeGraph; onCl
 // ---------- Ensaio de formatos de visualização ----------
 
 const FORMATS = {
-  atual: { label: "Atual", mode: { couplesVertical: false, leavesVertical: false } },
-  casais: { label: "Casais ↕", mode: { couplesVertical: true, leavesVertical: false } },
-  irmaos: { label: "Irmãos ↕", mode: { couplesVertical: false, leavesVertical: true } },
-  ambos: { label: "Ambos ↕", mode: { couplesVertical: true, leavesVertical: true } },
+  // cada geração numa linha, casais e irmãos lado a lado
+  horizontal: { label: "Horizontal", mode: { couplesVertical: false, leavesVertical: false } },
+  // casais e irmãos sem descendência empilhados: árvore mais estreita
+  vertical: { label: "Vertical", mode: { couplesVertical: true, leavesVertical: true } },
 } satisfies Record<string, { label: string; mode: LayoutMode }>;
 type Format = keyof typeof FORMATS;
 
@@ -441,9 +450,9 @@ function useFormat() {
   const [format, setFormat] = useState<Format>(() => {
     try {
       const v = localStorage.getItem("familia:formato");
-      return v && v in FORMATS ? (v as Format) : "atual";
+      return v && v in FORMATS ? (v as Format) : "horizontal";
     } catch {
-      return "atual";
+      return "horizontal";
     }
   });
   const set = (f: Format) => {

@@ -71,4 +71,15 @@ export const ChildEdge = memo(function ChildEdge({ id, sourceX, sourceY, targetX
   );
 });
 
-export const edgeTypes = { partner: PartnerEdge, child: ChildEdge };
+/**
+ * Cônjuge → ponto do casamento do lado direito (pessoa com vários cônjuges, formato vertical):
+ * sai do meio do lado direito do cartão e forma um colchete com o outro cônjuge até ao ponto.
+ */
+export const PartnerSideEdge = memo(function PartnerSideEdge({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<FamilyEdge>) {
+  const right = sourceX + PERSON_W / 2;
+  const mid = sourceY - PERSON_H / 2;
+  const dotY = targetY + UNION_SIZE / 2;
+  return <BaseEdge id={id} path={rounded([[right, mid], [targetX, mid], [targetX, dotY]])} style={style(data?.highlight)} />;
+});
+
+export const edgeTypes = { partner: PartnerEdge, partnerSide: PartnerSideEdge, child: ChildEdge };

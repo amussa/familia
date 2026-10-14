@@ -19,6 +19,10 @@ export interface LayoutResult {
   frames: { id: string; x: number; y: number; w: number; h: number }[];
   /** casais desenhados na vertical (sem linhas cônjuge → ponto: a moldura mostra o casal) */
   verticalUnions: Set<string>;
+  /** casamentos com o ponto ao lado direito (pessoa com vários cônjuges, na vertical): ligados por colchete */
+  sideUnions: Set<string>;
+  /** abaixo desta altura podem passar as linhas horizontais de cada casal (fundo da moldura) */
+  unionFloor: Map<string, number>;
   /** pessoas a que a linha chega pela esquerda (em coluna): id → x da linha vertical */
   stacked: Map<string, number>;
 }
@@ -431,26 +435,50 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
 
   // ---------- forma de cada bloco (casal na horizontal ou na vertical) ----------
-  const vertical = (bi: number) => mode.couplesVertical && blocks[bi].length === 2;
+  const vertical = (bi: number) => mode.couplesVertical && blocks[bi].length >= 2;
+  // com vários cônjuges (3 ou mais no bloco), cada casamento tem o seu ponto do lado direito
+  const sideDots = (bi: number) => vertical(bi) && blocks[bi].length > 2;
   // na vertical, quem tem pais na árvore fica em cima (a linha dos pais chega-lhe por cima)
   blocks.forEach((b, bi) => vertical(bi) && !parentUnion.has(b[0]) && parentUnion.has(b[1]) && b.reverse());
   const where = new Map<string, { block: number; index: number }>();
   blocks.forEach((b, bi) => b.forEach((id, i) => where.set(id, { block: bi, index: i })));
   const pOff = (bi: number, i: number) =>
     vertical(bi) ? { dx: 0, dy: i * (PERSON_H + COUPLE_VGAP) } : { dx: i * (PERSON_W + COUPLE_GAP), dy: 0 };
-  const bW = (bi: number) => (vertical(bi) ? PERSON_W : (blocks[bi].length - 1) * (PERSON_W + COUPLE_GAP) + PERSON_W);
-  const bH = (bi: number) => (vertical(bi) ? 2 * PERSON_H + COUPLE_VGAP : PERSON_H);
+  // na vertical com vários cônjuges, cada casamento tem a sua linha do lado direito (lado a lado)
+  const SIDE_LANE = 16;
+  const sideLaneCount = (bi: number) =>
+    unions.filter((u) => u.partnerA && u.partnerB && where.get(u.partnerA)?.block === bi).length;
+  const bW = (bi: number) =>
+    sideDots(bi)
+      ? PERSON_W + 8 + sideLaneCount(bi) * SIDE_LANE
+      : vertical(bi)
+        ? PERSON_W
+        : (blocks[bi].length - 1) * (PERSON_W + COUPLE_GAP) + PERSON_W;
+  const bH = (bi: number) => (vertical(bi) ? blocks[bi].length * PERSON_H + (blocks[bi].length - 1) * COUPLE_VGAP : PERSON_H);
 
-  // ponto de cada casal, relativo ao bloco
+  // ponto de cada casal, relativo ao bloco (x ao centro; y é o centro do ponto)
   const unionLocalX = new Map<string, number>();
+  const unionLocalY = new Map<string, number>();
   const unionBlock = new Map<string, number>();
   for (const u of unions) {
     const ps = [u.partnerA, u.partnerB].filter((p): p is string => !!p && where.has(p));
     if (!ps.length) continue;
     const bi = where.get(ps[0])!.block;
-    const xs = ps.map((p) => pOff(bi, where.get(p)!.index).dx + PERSON_W / 2);
-    unionLocalX.set(u.id, xs.reduce((a, c) => a + c, 0) / xs.length);
     unionBlock.set(u.id, bi);
+    if (sideDots(bi) && ps.length === 2) {
+      // do lado direito, à altura do meio entre os dois cartões deste casamento, cada um na sua faixa
+      const ys = ps.map((p) => pOff(bi, where.get(p)!.index).dy + PERSON_H / 2);
+      const lane = unions
+        .filter((x) => x.partnerA && x.partnerB && where.get(x.partnerA)?.block === bi)
+        .sort((a, b) => Math.min(...[a.partnerA!, a.partnerB!].map((p) => where.get(p)!.index)) - Math.min(...[b.partnerA!, b.partnerB!].map((p) => where.get(p)!.index)))
+        .findIndex((x) => x.id === u.id);
+      unionLocalX.set(u.id, PERSON_W + 8 + (lane + 0.5) * SIDE_LANE);
+      unionLocalY.set(u.id, (ys[0] + ys[1]) / 2);
+    } else {
+      const xs = ps.map((p) => pOff(bi, where.get(p)!.index).dx + PERSON_W / 2);
+      unionLocalX.set(u.id, xs.reduce((a, c) => a + c, 0) / xs.length);
+      unionLocalY.set(u.id, bH(bi) + UNION_DROP + UNION_SIZE / 2);
+    }
   }
 
   // ---------- unidades: um bloco, ou uma coluna de irmãos sem descendência ----------
@@ -595,15 +623,25 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   unitRows.forEach((row, k) => row.forEach((un) => rowOfUnit.set(un, k)));
   const blockY = (bi: number) => rowY[rowOfUnit.get(unitOf.get(bi)!)!] + unitOf.get(bi)!.off.get(bi)!.dy;
 
-  const out: LayoutResult = { persons: new Map(), unions: new Map(), busY: new Map(), frames: [], verticalUnions: new Set(), stacked: new Map() };
+  const out: LayoutResult = {
+    persons: new Map(),
+    unions: new Map(),
+    busY: new Map(),
+    frames: [],
+    verticalUnions: new Set(),
+    sideUnions: new Set(),
+    unionFloor: new Map(),
+    stacked: new Map(),
+  };
   blocks.forEach((b, bi) =>
     b.forEach((id, i) => out.persons.set(id, { x: blockX(bi) + pOff(bi, i).dx, y: blockY(bi) + pOff(bi, i).dy })),
   );
   for (const u of unions) {
     if (unionLocalX.has(u.id)) {
       const bi = unionBlock.get(u.id)!;
-      out.unions.set(u.id, { x: unionX(u) - UNION_SIZE / 2, y: blockY(bi) + bH(bi) + UNION_DROP });
-      if (vertical(bi) && u.partnerA && u.partnerB) out.verticalUnions.add(u.id);
+      out.unions.set(u.id, { x: unionX(u) - UNION_SIZE / 2, y: blockY(bi) + unionLocalY.get(u.id)! - UNION_SIZE / 2 });
+      out.unionFloor.set(u.id, blockY(bi) + bH(bi) + 8);
+      if (vertical(bi) && u.partnerA && u.partnerB) (sideDots(bi) ? out.sideUnions : out.verticalUnions).add(u.id);
     } else if (u.children.some((c) => where.has(c))) {
       // irmãos sem pais conhecidos: ponto por cima do grupo
       const kids = u.children.filter((c) => out.persons.has(c)).map((c) => out.persons.get(c)!);
@@ -614,8 +652,8 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   blocks.forEach((b, bi) => {
     if (vertical(bi)) {
       out.frames.push({ id: `f${bi}`, x: blockX(bi) - 8, y: blockY(bi) - 8, w: PERSON_W + 16, h: bH(bi) + 16 });
-      // quem está em baixo e tem pais na árvore recebe a linha pela esquerda (não atravessa o cartão de cima)
-      if (parentUnion.has(b[1])) out.stacked.set(b[1], blockX(bi) - 16);
+      // quem não está em cima e tem pais na árvore recebe a linha pela esquerda (não atravessa os cartões de cima)
+      b.forEach((id, i) => i > 0 && parentUnion.has(id) && out.stacked.set(id, blockX(bi) - 16));
     }
     const un = unitOf.get(bi)!;
     if (un.blocks.length > 1)
@@ -640,7 +678,9 @@ function assignBusLanes(unions: Union[], out: LayoutResult) {
     const ux = pos.x + UNION_SIZE / 2;
     const xs = [ux, ...kids.map((k) => k.x + PERSON_W / 2)];
     const childTop = Math.min(...kids.map((k) => k.y));
-    const bus = { id: u.id, from: Math.min(...xs), to: Math.max(...xs), top: pos.y + UNION_SIZE + 6, bottom: childTop - 10, lane: 0 };
+    // a linha horizontal passa abaixo do ponto e abaixo da moldura do casal
+    const top = Math.max(pos.y + UNION_SIZE + 6, out.unionFloor.get(u.id) ?? -Infinity);
+    const bus = { id: u.id, from: Math.min(...xs), to: Math.max(...xs), top, bottom: childTop - 10, lane: 0 };
     const key = Math.round(childTop);
     rows.set(key, [...(rows.get(key) ?? []), bus]);
   }
