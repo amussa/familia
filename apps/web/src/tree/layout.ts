@@ -157,6 +157,75 @@ function orderBlock(comp: string[], adj: Map<string, Set<string>>) {
 }
 
 /**
+ * Ordem de cada linha, família a família: começa nos antepassados de topo e desce, e cada pessoa
+ * é posta logo a seguir aos irmãos que já estão na linha (irmãos ficam sempre juntos).
+ * Depois vira cada casal para que cada cônjuge fique do lado da sua própria família.
+ */
+function familyOrder(blocks: string[][], unions: Union[], blockGen: (b: string[]) => number) {
+  const where = new Map<string, number>();
+  blocks.forEach((b, bi) => b.forEach((id) => where.set(id, bi)));
+  const parentUnion = new Map<string, Union>();
+  for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
+  const siblingsOf = (id: string) => (parentUnion.get(id)?.children ?? []).filter((c) => c !== id);
+  const ownUnions = (bi: number) => unions.filter((u) => [u.partnerA, u.partnerB].some((p) => p && where.get(p) === bi));
+
+  const rows = new Map<number, number[]>();
+  const placed = new Set<number>();
+  // blocos vizinhos que pertencem ao mesmo grupo de irmãos de "member"
+  const sameFamily = (member: string, bi: number) => blocks[bi].some((id) => id === member || siblingsOf(member).includes(id));
+  const place = (bi: number) => {
+    const g = blockGen(blocks[bi]);
+    const row = rows.get(g) ?? [];
+    rows.set(g, row);
+    const sibIdx = blocks[bi].flatMap(siblingsOf).map((s) => row.indexOf(where.get(s)!)).filter((i) => i >= 0);
+    if (!sibIdx.length) return void row.push(bi);
+    const k = Math.max(...sibIdx);
+    const anchor = row[k];
+    // o irmão já colocado pode estar casado com alguém de outra família, a meio dos irmãos dessa
+    // pessoa: o casal passa para a ponta desse grupo, e a nova família fica do lado de fora
+    const mySibs = new Set(blocks[bi].flatMap(siblingsOf));
+    const spouse = blocks[anchor].find((id) => !mySibs.has(id));
+    if (spouse) {
+      let lo = k;
+      let hi = k;
+      while (lo > 0 && sameFamily(spouse, row[lo - 1])) lo--;
+      while (hi < row.length - 1 && sameFamily(spouse, row[hi + 1])) hi++;
+      row.splice(k, 1);
+      row.splice(hi, 0, anchor); // ponta direita do grupo do cônjuge
+      return void row.splice(hi + 1, 0, bi);
+    }
+    row.splice(k + 1, 0, bi);
+  };
+  const visit = (bi: number) => {
+    if (placed.has(bi)) return;
+    placed.add(bi);
+    place(bi);
+    for (const u of ownUnions(bi)) for (const c of u.children) if (where.has(c)) visit(where.get(c)!);
+  };
+  // começa pelos blocos sem pais na árvore, dos mais antigos para os mais novos
+  const roots = blocks
+    .map((b, bi) => bi)
+    .filter((bi) => blocks[bi].every((id) => !parentUnion.has(id)))
+    .sort((a, b) => blockGen(blocks[a]) - blockGen(blocks[b]));
+  roots.forEach(visit);
+  blocks.forEach((_, bi) => visit(bi));
+
+  // cada cônjuge do lado dos seus irmãos
+  for (const row of rows.values())
+    row.forEach((bi, pos) => {
+      const b = blocks[bi];
+      if (b.length !== 2) return;
+      const side = (id: string) => {
+        const idx = siblingsOf(id).map((s) => row.indexOf(where.get(s)!)).filter((i) => i >= 0 && i !== pos);
+        return idx.length ? idx.reduce((a, c) => a + c, 0) / idx.length - pos : 0;
+      };
+      if (side(b[0]) > side(b[1])) b.reverse();
+    });
+
+  return [...rows.entries()].sort((a, b) => a[0] - b[0]).flatMap(([, r]) => r);
+}
+
+/**
  * Layout com o ELK "layered": cada bloco de casal é um nó (os cônjuges nunca se separam),
  * cada geração uma linha (partições), e as ligações saem do ponto exato do casal (portas fixas)
  * para o ponto exato de cada filho — assim o ELK mantém os irmãos juntos e cruza menos linhas.
@@ -164,10 +233,12 @@ function orderBlock(comp: string[], adj: Map<string, Set<string>>) {
 export async function layoutTree(persons: Person[], unions: Union[]): Promise<LayoutResult> {
   const gen = generations(persons, unions);
   const blocks = coupleBlocks(persons, unions);
+  const blockGen = (b: string[]) => Math.max(...b.map((id) => gen.get(id) ?? 0));
+  // a ordem dentro de cada linha é decidida aqui (família a família) e o ELK respeita-a
+  const order = familyOrder(blocks, unions, blockGen);
   const where = new Map<string, { block: number; index: number }>();
   blocks.forEach((b, bi) => b.forEach((id, i) => where.set(id, { block: bi, index: i })));
   const slotX = (i: number) => i * (PERSON_W + COUPLE_GAP);
-  const blockGen = (b: string[]) => Math.max(...b.map((id) => gen.get(id) ?? 0));
 
   // x do ponto de cada união, relativo ao seu bloco
   const unionLocalX = new Map<string, number>();
@@ -194,11 +265,12 @@ export async function layoutTree(persons: Person[], unions: Union[]): Promise<La
       "elk.spacing.nodeNode": "40",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
       "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+      "elk.layered.crossingMinimization.forceNodeModelOrder": "true",
       "elk.separateConnectedComponents": "true",
       "elk.spacing.componentComponent": "80",
     },
     children: [
-      ...blocks.map((b, bi) => ({
+      ...order.map((bi) => [blocks[bi], bi] as const).map(([b, bi]) => ({
         id: `b${bi}`,
         width: slotX(b.length - 1) + PERSON_W,
         height: PERSON_H,

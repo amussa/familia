@@ -1,5 +1,5 @@
 import type { Person, Relation, RelationInput, TreeGraph, Union } from "@familia/shared";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import type { Db, Tx } from "./db";
 import { persons, trees, unionChildren, unions } from "./db/schema";
@@ -16,14 +16,17 @@ function toPerson(row: typeof persons.$inferSelect): Person {
 }
 
 export async function loadGraph(db: Executor, treeId: string) {
+  // ordem fixa (por criação; irmãos do mais velho para o mais novo) para o desenho não se baralhar
   const [personRows, unionRows, childRows] = await Promise.all([
-    db.select().from(persons).where(eq(persons.treeId, treeId)),
-    db.select().from(unions).where(eq(unions.treeId, treeId)),
+    db.select().from(persons).where(eq(persons.treeId, treeId)).orderBy(asc(persons.createdAt), asc(persons.id)),
+    db.select().from(unions).where(eq(unions.treeId, treeId)).orderBy(asc(unions.createdAt), asc(unions.id)),
     db
       .select({ unionId: unionChildren.unionId, childId: unionChildren.childId })
       .from(unionChildren)
       .innerJoin(unions, eq(unions.id, unionChildren.unionId))
-      .where(eq(unions.treeId, treeId)),
+      .innerJoin(persons, eq(persons.id, unionChildren.childId))
+      .where(eq(unions.treeId, treeId))
+      .orderBy(sql`${persons.birthDate} asc nulls last`, asc(persons.createdAt)),
   ]);
   const byUnion = new Map<string, string[]>();
   for (const c of childRows) byUnion.set(c.unionId, [...(byUnion.get(c.unionId) ?? []), c.childId]);
