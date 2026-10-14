@@ -61,69 +61,169 @@ export function unionGeneration(u: Union, gen: Map<string, number>) {
   return Math.min(...u.children.map((c) => gen.get(c) ?? 0)) - 1;
 }
 
+/** Espaço entre cônjuges dentro do mesmo bloco de casal. */
+const COUPLE_GAP = 28;
+/** Distância do fundo do casal ao ponto da união. */
+const UNION_DROP = 18;
+
 /**
- * Usa o ELK "layered" com partições: geração g → partição 2g (pessoas),
- * uniões dessa geração → 2g+1. Assim cada geração fica numa linha e o ponto
- * da união fica entre o casal e os filhos.
+ * Agrupa cada pessoa com os seus cônjuges num bloco, para nunca ficarem separados.
+ * Quem tem vários cônjuges fica ao centro, com eles dos dois lados.
+ */
+function coupleBlocks(persons: Person[], unions: Union[]) {
+  const adj = new Map<string, Set<string>>(persons.map((p) => [p.id, new Set()]));
+  for (const u of unions)
+    if (u.partnerA && u.partnerB) {
+      adj.get(u.partnerA)?.add(u.partnerB);
+      adj.get(u.partnerB)?.add(u.partnerA);
+    }
+  const seen = new Set<string>();
+  const blocks: string[][] = [];
+  for (const p of persons) {
+    if (seen.has(p.id)) continue;
+    // componente ligado por casamentos
+    const comp: string[] = [];
+    const stack = [p.id];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      comp.push(id);
+      adj.get(id)?.forEach((n) => stack.push(n));
+    }
+    blocks.push(orderBlock(comp, adj));
+  }
+  return blocks;
+}
+
+function orderBlock(comp: string[], adj: Map<string, Set<string>>) {
+  if (comp.length <= 2) return comp;
+  const deg = (id: string) => adj.get(id)?.size ?? 0;
+  // cadeia (A–B–C): percorre a partir de uma ponta
+  const ends = comp.filter((id) => deg(id) === 1);
+  if (ends.length === 2 && comp.every((id) => deg(id) <= 2)) {
+    const order = [ends[0]];
+    while (order.length < comp.length) {
+      const next = [...adj.get(order[order.length - 1])!].find((n) => !order.includes(n));
+      if (!next) break;
+      order.push(next);
+    }
+    return order;
+  }
+  // caso geral: quem tem mais cônjuges ao centro, os cônjuges repartidos pelos dois lados
+  const hub = [...comp].sort((a, b) => deg(b) - deg(a))[0];
+  const partners = [...adj.get(hub)!];
+  const left = partners.slice(0, Math.floor(partners.length / 2));
+  const right = partners.slice(left.length);
+  const order = [...left, hub, ...right];
+  for (const id of comp) if (!order.includes(id)) order.push(id);
+  return order;
+}
+
+/**
+ * Layout com o ELK "layered": cada bloco de casal é um nó (os cônjuges nunca se separam),
+ * cada geração uma linha (partições), e as ligações saem do ponto exato do casal (portas fixas)
+ * para o ponto exato de cada filho — assim o ELK mantém os irmãos juntos e cruza menos linhas.
  */
 export async function layoutTree(persons: Person[], unions: Union[]): Promise<LayoutResult> {
   const gen = generations(persons, unions);
-  const uGen = new Map(unions.map((u) => [u.id, unionGeneration(u, gen)]));
-  const minGen = Math.min(0, ...gen.values(), ...[...uGen.values()].map((g) => g));
-  const part = (g: number, isUnion: boolean) => String((g - minGen) * 2 + (isUnion ? 1 : 0) + 2);
+  const blocks = coupleBlocks(persons, unions);
+  const where = new Map<string, { block: number; index: number }>();
+  blocks.forEach((b, bi) => b.forEach((id, i) => where.set(id, { block: bi, index: i })));
+  const slotX = (i: number) => i * (PERSON_W + COUPLE_GAP);
+  const blockGen = (b: string[]) => Math.max(...b.map((id) => gen.get(id) ?? 0));
 
-  // ordem estável: pessoas pela ordem de criação ajuda o ELK a manter a árvore previsível
+  // x do ponto de cada união, relativo ao seu bloco
+  const unionLocalX = new Map<string, number>();
+  for (const u of unions) {
+    const ps = [u.partnerA, u.partnerB].filter((p): p is string => !!p && where.has(p));
+    if (!ps.length) continue;
+    const xs = ps.map((p) => slotX(where.get(p)!.index) + PERSON_W / 2);
+    unionLocalX.set(u.id, xs.reduce((a, b) => a + b, 0) / xs.length);
+  }
+  // irmãos sem pais conhecidos: um pequeno nó invisível no lugar dos pais
+  const orphanUnions = unions.filter((u) => !unionLocalX.has(u.id) && u.children.length);
+
+  const gens = [...blocks.map(blockGen), ...orphanUnions.map((u) => unionGeneration(u, gen))];
+  const minGen = Math.min(0, ...gens);
+  const part = (g: number, half = 0) => String((g - minGen) * 2 + half + 2);
+
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "DOWN",
       "elk.partitioning.activate": "true",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "44",
-      "elk.spacing.nodeNode": "28",
-      "elk.layered.spacing.edgeNodeBetweenLayers": "14",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "64",
+      "elk.spacing.nodeNode": "40",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
-      "elk.layered.crossingMinimization.forceNodeModelOrder": "false",
       "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
       "elk.separateConnectedComponents": "true",
       "elk.spacing.componentComponent": "80",
     },
     children: [
-      ...persons.map((p) => ({
-        id: p.id,
-        width: PERSON_W,
+      ...blocks.map((b, bi) => ({
+        id: `b${bi}`,
+        width: slotX(b.length - 1) + PERSON_W,
         height: PERSON_H,
-        layoutOptions: { "elk.partitioning.partition": part(gen.get(p.id) ?? 0, false) },
+        layoutOptions: { "elk.partitioning.partition": part(blockGen(b)), "elk.portConstraints": "FIXED_POS" },
+        ports: [
+          // entrada de cada pessoa (em cima, ao centro do cartão)
+          ...b.map((id, i) => ({
+            id: `${id}:in`,
+            width: 1,
+            height: 1,
+            x: slotX(i) + PERSON_W / 2,
+            y: 0,
+            layoutOptions: { "elk.port.side": "NORTH" },
+          })),
+          // saída de cada casal (em baixo, no ponto da união)
+          ...unions
+            .filter((u) => unionLocalX.has(u.id) && where.get((u.partnerA ?? u.partnerB)!)?.block === bi)
+            .map((u) => ({
+              id: `${u.id}:out`,
+              width: 1,
+              height: 1,
+              x: unionLocalX.get(u.id)!,
+              y: PERSON_H,
+              layoutOptions: { "elk.port.side": "SOUTH" },
+            })),
+        ],
       })),
-      ...unions.map((u) => ({
-        id: u.id,
+      ...orphanUnions.map((u) => ({
+        id: `o${u.id}`,
         width: UNION_SIZE,
         height: UNION_SIZE,
-        layoutOptions: { "elk.partitioning.partition": part(uGen.get(u.id)!, true) },
+        layoutOptions: { "elk.partitioning.partition": part(unionGeneration(u, gen), 1) },
       })),
     ],
-    edges: unions.flatMap((u) => [
-      ...[u.partnerA, u.partnerB]
-        .filter((p): p is string => !!p)
-        .map((p) => ({ id: `${p}>${u.id}`, sources: [p], targets: [u.id] })),
-      ...u.children.map((c) => ({ id: `${u.id}>${c}`, sources: [u.id], targets: [c] })),
-    ]),
+    edges: unions.flatMap((u) =>
+      u.children
+        .filter((c) => where.has(c))
+        .map((c) => ({
+          id: `${u.id}>${c}`,
+          sources: [unionLocalX.has(u.id) ? `${u.id}:out` : `o${u.id}`],
+          targets: [`${c}:in`],
+        })),
+    ),
   };
 
   const res = await (await getElk()).layout(graph);
   const out: LayoutResult = { persons: new Map(), unions: new Map(), busY: new Map() };
-  const unionIds = new Set(unions.map((u) => u.id));
-  for (const n of res.children ?? []) {
-    (unionIds.has(n.id) ? out.unions : out.persons).set(n.id, { x: n.x ?? 0, y: n.y ?? 0 });
-  }
-  // o ponto da união fica no meio do casal
+  const placed = new Map((res.children ?? []).map((n) => [n.id, { x: n.x ?? 0, y: n.y ?? 0 }]));
+  blocks.forEach((b, bi) => {
+    const pos = placed.get(`b${bi}`) ?? { x: 0, y: 0 };
+    b.forEach((id, i) => out.persons.set(id, { x: pos.x + slotX(i), y: pos.y }));
+  });
   for (const u of unions) {
-    const centers = [u.partnerA, u.partnerB]
-      .map((p) => (p ? out.persons.get(p) : undefined))
-      .filter((p): p is { x: number; y: number } => !!p)
-      .map((p) => p.x + PERSON_W / 2);
-    const pos = out.unions.get(u.id);
-    if (pos && centers.length) pos.x = centers.reduce((a, b) => a + b, 0) / centers.length - UNION_SIZE / 2;
+    const lx = unionLocalX.get(u.id);
+    const anyPartner = u.partnerA ?? u.partnerB;
+    if (lx !== undefined && anyPartner) {
+      const bpos = placed.get(`b${where.get(anyPartner)!.block}`) ?? { x: 0, y: 0 };
+      out.unions.set(u.id, { x: bpos.x + lx - UNION_SIZE / 2, y: bpos.y + PERSON_H + UNION_DROP });
+    } else {
+      out.unions.set(u.id, placed.get(`o${u.id}`) ?? { x: 0, y: 0 });
+    }
   }
   assignBusLanes(unions, out);
   return out;
