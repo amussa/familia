@@ -6,9 +6,9 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 const variants: Record<Variant, string> = {
   primary: "bg-brand text-white hover:bg-brand/90 shadow-sm",
-  secondary: "bg-white text-ink border border-line hover:bg-paper",
-  ghost: "text-ink hover:bg-black/5",
-  danger: "text-red-700 hover:bg-red-50",
+  secondary: "bg-card text-ink border border-line hover:bg-paper",
+  ghost: "text-ink hover:bg-ink/5",
+  danger: "text-danger hover:bg-danger-soft",
 };
 
 export function Button({
@@ -33,7 +33,7 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
     <input
       {...props}
       className={cx(
-        "w-full h-11 sm:h-10 rounded-xl border border-line bg-white px-3 text-base sm:text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 placeholder:text-muted/70",
+        "w-full h-11 sm:h-10 rounded-xl border border-line bg-card px-3 text-base sm:text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 placeholder:text-muted/70",
         className,
       )}
     />
@@ -68,7 +68,7 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cx(
             "flex-1 h-9 sm:h-8 rounded-lg text-sm transition-colors cursor-pointer",
-            value === o.value ? "bg-white shadow-sm font-medium" : "text-muted hover:text-ink",
+            value === o.value ? "bg-card shadow-sm font-medium" : "text-muted hover:text-ink",
           )}
         >
           {o.label}
@@ -98,14 +98,14 @@ export function Modal({
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/30 backdrop-blur-[2px] p-0 sm:p-4" onMouseDown={onClose}>
       <div
-        className={cx("w-full bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[92vh] overflow-y-auto", width)}
+        className={cx("w-full bg-card rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[92vh] overflow-y-auto", width)}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <h2 className="text-base font-semibold">{title}</h2>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-black/5 cursor-pointer" aria-label="Fechar">
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-ink/5 cursor-pointer" aria-label="Fechar">
             <X size={18} />
           </button>
         </div>
@@ -117,7 +117,7 @@ export function Modal({
 
 export function ErrorText({ error }: { error: unknown }) {
   if (!error) return null;
-  return <p className="text-sm text-red-700">{error instanceof Error ? error.message : String(error)}</p>;
+  return <p className="text-sm text-danger">{error instanceof Error ? error.message : String(error)}</p>;
 }
 
 export { cx };

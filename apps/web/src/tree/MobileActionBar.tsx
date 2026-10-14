@@ -32,7 +32,7 @@ export function MobileActionBar({
 }) {
   return (
     // telemóvel: barra presa em baixo; computador: cartão flutuante no canto, para sobrar espaço para a árvore
-    <div className="absolute inset-x-0 bottom-0 z-20 bg-white rounded-t-3xl border-t border-line shadow-[0_-8px_30px_rgba(0,0,0,0.12)] px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] md:inset-x-auto md:right-4 md:bottom-4 md:w-[360px] md:rounded-3xl md:border md:pt-3 md:pb-4 md:shadow-xl">
+    <div className="absolute inset-x-0 bottom-0 z-20 bg-card rounded-t-3xl border-t border-line shadow-[0_-8px_30px_rgba(0,0,0,0.12)] px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] md:inset-x-auto md:right-4 md:bottom-4 md:w-[360px] md:rounded-3xl md:border md:pt-3 md:pb-4 md:shadow-xl">
       <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line md:hidden" />
       <div className="flex items-center gap-2">
         <button onClick={onDetails} className="flex-1 min-w-0 flex items-center gap-3 text-left py-1 cursor-pointer">
@@ -47,7 +47,7 @@ export function MobileActionBar({
             </span>
           </span>
         </button>
-        <button onClick={onClose} className="h-11 w-11 grid place-items-center rounded-full hover:bg-black/5 text-muted cursor-pointer" aria-label="Fechar">
+        <button onClick={onClose} className="h-11 w-11 grid place-items-center rounded-full hover:bg-ink/5 text-muted cursor-pointer" aria-label="Fechar">
           <X size={20} />
         </button>
       </div>

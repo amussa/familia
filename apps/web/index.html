@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f7f5f0" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      // tema aplicado antes de o React carregar, para não aparecer um "clarão" claro no modo escuro
+      try {
+        var t = localStorage.getItem("familia:tema");
+        var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      } catch (e) {}
+    </script>
     <title>Família</title>
   </head>
   <body>

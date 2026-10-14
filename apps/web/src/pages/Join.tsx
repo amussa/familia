@@ -7,7 +7,7 @@ import { Login } from "./Login";
 /** Mensagem no topo do login quando se chega pelo link da família. */
 export function JoinBanner({ token }: { token: string }) {
   const info = useQuery({ queryKey: ["join-info", token], queryFn: () => publicApi.joinInfo(token), retry: false });
-  if (info.error) return <div className="mb-4 rounded-2xl bg-red-50 text-red-800 p-3 text-sm text-center">{(info.error as Error).message}</div>;
+  if (info.error) return <div className="mb-4 rounded-2xl bg-danger-soft text-danger p-3 text-sm text-center">{(info.error as Error).message}</div>;
   if (!info.data) return null;
   return (
     <div className="mb-4 rounded-2xl bg-brand-soft text-brand p-4 text-center">
@@ -32,7 +32,7 @@ export function Join({ token, onJoined }: { token: string; onJoined: (treeId: st
 
   return (
     <div className="min-h-full grid place-items-center p-4">
-      <div className="w-full max-w-sm bg-white rounded-3xl border border-line shadow-sm p-6 text-center space-y-4">
+      <div className="w-full max-w-sm bg-card rounded-3xl border border-line shadow-sm p-6 text-center space-y-4">
         <img src="/favicon.svg" alt="" className="w-12 h-12 mx-auto" />
         {join.error ? (
           <>

@@ -210,7 +210,7 @@ export function DescribeDialog({
                   key={s}
                   type="button"
                   onClick={() => setText((t) => (t ? `${t} ${s}` : s))}
-                  className="rounded-full border border-line bg-white px-3 py-1.5 text-sm text-muted hover:text-ink hover:border-brand/40 cursor-pointer"
+                  className="rounded-full border border-line bg-card px-3 py-1.5 text-sm text-muted hover:text-ink hover:border-brand/40 cursor-pointer"
                 >
                   {s.trim()}…
                 </button>
@@ -295,16 +295,16 @@ export function DescribeDialog({
           )}
 
           {plan.doubts.length > 0 && (
-            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 space-y-1.5">
-              <p className="flex items-center gap-1.5 text-sm font-medium text-amber-900">
+            <div className="rounded-2xl bg-warn-soft border border-warn/30 p-3 space-y-1.5">
+              <p className="flex items-center gap-1.5 text-sm font-medium text-warn">
                 <HelpCircle size={16} /> Ficou por esclarecer
               </p>
-              <ul className="text-sm text-amber-900/90 list-disc pl-5 space-y-1">
+              <ul className="text-sm text-warn/90 list-disc pl-5 space-y-1">
                 {plan.doubts.map((d) => (
                   <li key={d}>{d}</li>
                 ))}
               </ul>
-              <p className="text-xs text-amber-900/70">Pode voltar ao texto e acrescentar, ou confirmar o resto já.</p>
+              <p className="text-xs text-warn/70">Pode voltar ao texto e acrescentar, ou confirmar o resto já.</p>
             </div>
           )}
 
@@ -313,7 +313,7 @@ export function DescribeDialog({
           )}
 
           <ErrorText error={apply.error} />
-          <div className="flex gap-2 sticky bottom-0 bg-white pt-2">
+          <div className="flex gap-2 sticky bottom-0 bg-card pt-2">
             <Button variant="secondary" onClick={() => setStep("write")} disabled={apply.isPending}>
               <ArrowLeft size={16} /> Texto
             </Button>
@@ -395,10 +395,10 @@ function CheckRow({ on, onToggle, icon, children }: { on: boolean; onToggle: () 
       onClick={onToggle}
       className={cx(
         "w-full flex items-center gap-3 rounded-2xl border p-3 text-left text-sm transition-colors cursor-pointer",
-        on ? "border-brand/40 bg-white" : "border-line bg-paper text-muted line-through",
+        on ? "border-brand/40 bg-card" : "border-line bg-paper text-muted line-through",
       )}
     >
-      <span className={cx("w-8 h-8 shrink-0 rounded-full grid place-items-center", on ? "bg-brand-soft text-brand" : "bg-black/5")}>{icon}</span>
+      <span className={cx("w-8 h-8 shrink-0 rounded-full grid place-items-center", on ? "bg-brand-soft text-brand" : "bg-ink/5")}>{icon}</span>
       <span className="flex-1">{children}</span>
       <span className={cx("w-6 h-6 shrink-0 rounded-md border-2 grid place-items-center", on ? "bg-brand border-brand text-white" : "border-line")}>
         {on && <Check size={14} strokeWidth={3} />}
@@ -437,9 +437,9 @@ function NewPersonCard({
     );
 
   return (
-    <div className="rounded-2xl border border-dashed border-red-300 bg-red-50/40 p-3 space-y-3">
+    <div className="rounded-2xl border border-dashed border-danger/30 bg-danger-soft/40 p-3 space-y-3">
       <div className="flex items-center gap-3">
-        <span className="w-9 h-9 shrink-0 rounded-full bg-red-100 text-red-600 grid place-items-center">
+        <span className="w-9 h-9 shrink-0 rounded-full bg-danger-soft text-danger grid place-items-center">
           <UserPlus size={17} />
         </span>
         <div className="flex-1 min-w-0">
@@ -452,7 +452,7 @@ function NewPersonCard({
       </div>
 
       {match && (
-        <div className="flex items-center gap-2 text-sm bg-white rounded-xl border border-line p-2">
+        <div className="flex items-center gap-2 text-sm bg-card rounded-xl border border-line p-2">
           <span className="flex-1">
             Será <strong>{fullName(match)}</strong>, que já está na árvore?
           </span>
@@ -475,7 +475,7 @@ function NewPersonCard({
             <select
               value=""
               onChange={(e) => e.target.value && onChange({ ...n, mergeInto: e.target.value })}
-              className="mt-1 w-full h-10 rounded-xl border border-line bg-white px-2 text-base sm:text-sm"
+              className="mt-1 w-full h-10 rounded-xl border border-line bg-card px-2 text-base sm:text-sm"
             >
               <option value="">Não — é uma pessoa nova</option>
               {[...persons]

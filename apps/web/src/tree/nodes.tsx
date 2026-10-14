@@ -75,7 +75,7 @@ export const PersonNode = memo(function PersonNode({ data, selected }: NodeProps
       <Handle type="target" id="t" position={Position.Top} isConnectable={canEdit} />
       <div
         className={cx(
-          "h-full rounded-2xl bg-white border flex items-center gap-3 pl-3 pr-3 overflow-hidden relative cursor-pointer transition-shadow",
+          "h-full rounded-2xl bg-card border flex items-center gap-3 pl-3 pr-3 overflow-hidden relative cursor-pointer transition-shadow",
           selected ? "border-brand shadow-[0_0_0_3px_rgba(47,107,79,0.18)] shadow-md" : "border-line shadow-sm hover:shadow-md",
           data.isolated && !selected && "border-dashed border-muted/60",
         )}
@@ -124,7 +124,7 @@ export const PersonNode = memo(function PersonNode({ data, selected }: NodeProps
 
 export const UnionNode = memo(function UnionNode() {
   return (
-    <div className="rounded-full bg-[#b9b2a4] border-2 border-paper" style={{ width: UNION_SIZE, height: UNION_SIZE }}>
+    <div className="rounded-full bg-edge border-2 border-paper" style={{ width: UNION_SIZE, height: UNION_SIZE }}>
       <Handle type="target" id="t" position={Position.Top} isConnectable={false} className="!opacity-0 !w-1 !h-1 !min-w-0 !min-h-0" />
       <Handle type="source" id="b" position={Position.Bottom} isConnectable={false} className="!opacity-0 !w-1 !h-1 !min-w-0 !min-h-0" />
     </div>

@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { LinkDialog, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
+import { useTheme } from "../lib/theme";
 import { FORMATS, type Format } from "./format";
 import { layoutTree, PERSON_H, PERSON_W } from "./layout";
 import { nodeTypes, TreeActionsContext, type TreeActions } from "./nodes";
@@ -37,6 +38,7 @@ export function TreeEditor({ graph, format }: { graph: TreeGraph; format: Format
 
 function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
   const rf = useReactFlow();
+  const theme = useTheme();
   const canEdit = graph.tree.role !== "viewer";
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
@@ -235,6 +237,7 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
     <TreeActionsContext.Provider value={actions}>
       <div className="relative h-full">
         <ReactFlow
+          colorMode={theme}
           className={cx(animate && "tree-animate")}
           nodes={shownNodes}
           edges={shownEdges}
@@ -254,7 +257,7 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
           proOptions={{ hideAttribution: true }}
           deleteKeyCode={null}
         >
-          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#d8d2c4" />
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="var(--color-dots)" />
           {!isMobile && <Controls showInteractive={false} position="bottom-left" />}
           {!selected && (
           <MiniMap
@@ -262,8 +265,8 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
             position="bottom-right"
             pannable
             zoomable
-            nodeColor={(n) => (n.type === "union" ? "transparent" : "#c9c2b3")}
-            maskColor="rgba(247,245,240,0.7)"
+            nodeColor={(n) => (n.type === "union" ? "transparent" : "var(--color-edge)")}
+            maskColor="color-mix(in srgb, var(--color-paper) 70%, transparent)"
           />
           )}
         </ReactFlow>
@@ -288,7 +291,7 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
 
         {graph.persons.length > 0 && canEdit && !selected && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
-            <div className="text-xs text-muted bg-white/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
+            <div className="text-xs text-muted bg-card/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
               {isMobile
                 ? "Toque numa pessoa para adicionar familiares"
                 : "Clique numa pessoa para adicionar familiares · arraste entre pessoas para as ligar"}
@@ -390,7 +393,7 @@ function SearchBox({ graph, onPick, onLocateRoot }: { graph: TreeGraph; onPick: 
           className="pl-9 shadow-sm"
         />
         {open && results.length > 0 && (
-          <ul className="absolute mt-1 w-full bg-white border border-line rounded-xl shadow-lg py-1 max-h-80 overflow-y-auto">
+          <ul className="absolute mt-1 w-full bg-card border border-line rounded-xl shadow-lg py-1 max-h-80 overflow-y-auto">
             {results.map((p) => (
               <li key={p.id}>
                 <button
@@ -413,7 +416,7 @@ function SearchBox({ graph, onPick, onLocateRoot }: { graph: TreeGraph; onPick: 
           onClick={onLocateRoot}
           title="Centrar na pessoa principal"
           aria-label="Centrar na pessoa principal"
-          className="h-11 w-11 sm:h-10 sm:w-10 shrink-0 grid place-items-center rounded-xl bg-white border border-line shadow-sm hover:bg-paper cursor-pointer"
+          className="h-11 w-11 sm:h-10 sm:w-10 shrink-0 grid place-items-center rounded-xl bg-card border border-line shadow-sm hover:bg-paper cursor-pointer"
         >
           <LocateFixed size={17} />
         </button>
@@ -429,7 +432,7 @@ function EmptyState({ graph, onCreated }: { graph: TreeGraph; onCreated: (id: st
   }
   return (
     <div className="absolute inset-0 grid place-items-center p-4">
-      <div className="w-full max-w-sm bg-white rounded-3xl border border-line shadow-xl p-6">
+      <div className="w-full max-w-sm bg-card rounded-3xl border border-line shadow-xl p-6">
         <div className="w-12 h-12 rounded-2xl bg-brand-soft text-brand grid place-items-center mb-4">
           <Sparkles size={22} />
         </div>

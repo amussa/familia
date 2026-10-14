@@ -32,7 +32,7 @@ export function FactList({ facts, onDelete }: { facts: PersonFact[]; onDelete?: 
                   {onDelete && (
                     <button
                       onClick={() => onDelete(f)}
-                      className="p-1 -m-1 rounded-lg text-muted/70 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                      className="p-1 -m-1 rounded-lg text-muted/70 hover:text-danger hover:bg-danger-soft cursor-pointer"
                       aria-label="Apagar"
                       title="Apagar"
                     >

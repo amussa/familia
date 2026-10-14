@@ -34,7 +34,7 @@ function highlight(text: string, mentions: Mention[]): ReactNode[] {
     const known = mentions.some((x) => x.name === m[1] && x.id);
     out.push(text.slice(last, m.index));
     out.push(
-      <mark key={m.index} className={cx("rounded-sm", known ? "bg-brand-soft text-brand" : "bg-red-50 text-red-600")}>
+      <mark key={m.index} className={cx("rounded-sm", known ? "bg-brand-soft text-brand" : "bg-danger-soft text-danger")}>
         {m[0]}
       </mark>,
     );
@@ -106,7 +106,7 @@ export function MentionTextarea({
         <div
           ref={backdrop}
           aria-hidden
-          className="absolute inset-0 overflow-hidden rounded-2xl border border-transparent bg-white px-4 py-3 text-base leading-relaxed whitespace-pre-wrap break-words text-ink pointer-events-none"
+          className="absolute inset-0 overflow-hidden rounded-2xl border border-transparent bg-card px-4 py-3 text-base leading-relaxed whitespace-pre-wrap break-words text-ink pointer-events-none"
         >
           {highlight(value, mentions)}
           {"\n"}
@@ -134,7 +134,7 @@ export function MentionTextarea({
           className="relative block w-full rounded-2xl border border-line bg-transparent px-4 py-3 text-base leading-relaxed text-transparent caret-ink whitespace-pre-wrap break-words outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 resize-none placeholder:text-muted/70"
         />
         {query !== null && (
-          <div className="absolute left-2 right-2 top-full mt-1 z-10 bg-white border border-line rounded-2xl shadow-lg p-1 max-h-64 overflow-y-auto">
+          <div className="absolute left-2 right-2 top-full mt-1 z-10 bg-card border border-line rounded-2xl shadow-lg p-1 max-h-64 overflow-y-auto">
             {results.map((p) => (
               <button
                 key={p.id}
@@ -176,7 +176,7 @@ export function MentionTextarea({
               key={`${m.id}-${m.name}`}
               className={cx(
                 "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs",
-                m.id ? "bg-brand-soft text-brand" : "bg-red-50 text-red-600 border border-dashed border-red-300",
+                m.id ? "bg-brand-soft text-brand" : "bg-danger-soft text-danger border border-dashed border-danger/30",
               )}
             >
               {!m.id && <UserPlus size={12} />}@{m.name}

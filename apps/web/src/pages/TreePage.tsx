@@ -6,6 +6,7 @@ import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../compon
 import { api, whatsappUrl } from "../lib/api";
 import { signOut, useSession } from "../lib/auth";
 import { HistoryList } from "../components/History";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { FormatToggle, useFormat } from "../tree/format";
 import { TreeEditor } from "../tree/TreeEditor";
 
@@ -75,7 +76,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
 
   return (
     <div className="h-full flex flex-col">
-      <header className="relative z-30 h-14 shrink-0 flex items-center gap-2 px-3 border-b border-line bg-white/80 backdrop-blur">
+      <header className="relative z-30 h-14 shrink-0 flex items-center gap-2 px-3 border-b border-line bg-card/80 backdrop-blur">
         <img src="/favicon.svg" alt="" className="w-7 h-7" />
         <TreeSwitcher
           trees={trees.data ?? []}
@@ -87,6 +88,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
         />
         {graph.data && graph.data.persons.length > 0 && <FormatToggle value={format} onChange={setFormat} />}
         <div className="flex-1" />
+        <ThemeToggle />
         <UserMenu />
       </header>
 
@@ -136,7 +138,7 @@ function TreeSwitcher({
     <div className="relative min-w-0">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="relative flex items-center gap-1 h-9 px-2 rounded-xl hover:bg-black/5 font-semibold min-w-0 cursor-pointer"
+        className="relative flex items-center gap-1 h-9 px-2 rounded-xl hover:bg-ink/5 font-semibold min-w-0 cursor-pointer"
       >
         <span className="truncate">{current?.name ?? "…"}</span>
         <ChevronDown size={16} className="shrink-0 text-muted" />
@@ -145,7 +147,7 @@ function TreeSwitcher({
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute z-40 mt-1 w-64 bg-white border border-line rounded-2xl shadow-lg p-1">
+          <div className="absolute z-40 mt-1 w-64 bg-card border border-line rounded-2xl shadow-lg p-1">
             {/* só vale a pena listar quando há mais de uma árvore */}
             {trees.length > 1 && trees.map((t) => (
               <button
@@ -221,7 +223,7 @@ function UserMenu() {
         await signOut();
         qc.clear();
       }}
-      className="flex items-center gap-2 h-9 pl-1 pr-2 rounded-xl hover:bg-black/5 cursor-pointer"
+      className="flex items-center gap-2 h-9 pl-1 pr-2 rounded-xl hover:bg-ink/5 cursor-pointer"
     >
       <span className="w-7 h-7 rounded-full bg-brand-soft text-brand grid place-items-center text-xs font-semibold">
         {name.slice(0, 1).toUpperCase()}
@@ -317,7 +319,7 @@ function ShareDialog({
           <section className="space-y-1">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted mb-1">Quem já faz parte ({members.data?.length ?? "…"})</h3>
             {members.data?.map((m) => (
-              <div key={m.userId} className={cx("rounded-2xl p-2 -mx-2", m.resetRequested && "bg-amber-50")}>
+              <div key={m.userId} className={cx("rounded-2xl p-2 -mx-2", m.resetRequested && "bg-warn-soft")}>
                 <div className="flex items-center gap-3">
                   <span className="w-9 h-9 shrink-0 rounded-full bg-brand-soft text-brand grid place-items-center text-sm font-semibold">
                     {m.name.trim().slice(0, 1).toUpperCase()}
@@ -333,7 +335,7 @@ function ShareDialog({
                       onClick={() => passwordLink.mutate(m.userId)}
                       className={cx(
                         "shrink-0 flex items-center gap-1 rounded-lg px-2 h-8 text-xs cursor-pointer",
-                        m.resetRequested ? "bg-amber-500 text-white font-medium" : "text-muted hover:text-ink hover:bg-black/5",
+                        m.resetRequested ? "bg-amber-500 text-white font-medium" : "text-muted hover:text-ink hover:bg-ink/5",
                       )}
                       title="Criar um link para escolher uma senha nova"
                     >
@@ -343,7 +345,7 @@ function ShareDialog({
                   {isOwner && m.userId !== session.data?.user.id && (
                     <button
                       onClick={() => confirm(`Remover ${m.name} da família?`) && remove.mutate(m.userId)}
-                      className="p-1.5 rounded-lg text-muted hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                      className="p-1.5 rounded-lg text-muted hover:text-danger hover:bg-danger-soft cursor-pointer"
                       aria-label="Remover"
                     >
                       <Trash2 size={14} />
@@ -351,7 +353,7 @@ function ShareDialog({
                   )}
                 </div>
                 {m.resetRequested && resetLink?.userId !== m.userId && (
-                  <p className="text-xs text-amber-900 mt-1 ml-12">Esqueceu a senha e pediu ajuda.</p>
+                  <p className="text-xs text-warn mt-1 ml-12">Esqueceu a senha e pediu ajuda.</p>
                 )}
                 {resetLink?.userId === m.userId && (
                   <div className="mt-2 ml-12 space-y-2">
@@ -422,7 +424,7 @@ function ShareButtons({ url, message }: { url: string; message: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="space-y-2">
-      <Input readOnly value={url} onFocus={(e) => e.target.select()} className="bg-white text-sm" />
+      <Input readOnly value={url} onFocus={(e) => e.target.select()} className="bg-card text-sm" />
       <div className="flex gap-2">
         <Button
           variant="secondary"

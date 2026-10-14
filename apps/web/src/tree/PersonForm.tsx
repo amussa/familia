@@ -118,7 +118,7 @@ export function PersonForm({
               value={v.notes}
               onChange={(e) => set("notes")(e.target.value)}
               rows={4}
-              className="w-full rounded-xl border border-line bg-white px-3 py-2 text-base sm:text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 resize-y"
+              className="w-full rounded-xl border border-line bg-card px-3 py-2 text-base sm:text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 resize-y"
               placeholder="Tudo o resto: alcunhas, línguas que falava, curiosidades…"
             />
           </Field>

@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
+import "./lib/theme";
 import { ApiError } from "./lib/api";
 
 const queryClient = new QueryClient({

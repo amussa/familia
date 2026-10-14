@@ -82,7 +82,7 @@ export function QuickAddDialog({
                     onClick={() => setUnionId(u.id)}
                     className={cx(
                       "px-3 h-9 rounded-xl border text-sm cursor-pointer",
-                      unionId === u.id ? "border-brand bg-brand-soft font-medium" : "border-line bg-white",
+                      unionId === u.id ? "border-brand bg-brand-soft font-medium" : "border-line bg-card",
                     )}
                   >
                     {person.firstName} & {partner ? byId.get(partner)?.firstName : "?"}

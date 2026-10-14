@@ -37,7 +37,7 @@ export function useFormat() {
 /** Dois botões só com ícone (↔ / ↕), para ocupar o mínimo no cabeçalho. */
 export function FormatToggle({ value, onChange }: { value: Format; onChange: (f: Format) => void }) {
   return (
-    <div className="flex shrink-0 rounded-lg border border-line bg-white p-0.5" role="group" aria-label="Formato da árvore">
+    <div className="flex shrink-0 rounded-lg border border-line bg-card p-0.5" role="group" aria-label="Formato da árvore">
       {(Object.keys(FORMATS) as Format[]).map((f) => {
         const Icon = FORMATS[f].icon;
         return (

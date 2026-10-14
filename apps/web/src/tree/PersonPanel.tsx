@@ -54,12 +54,12 @@ export function PersonPanel({
 
   return (
     <aside
-      className="absolute z-20 bg-white shadow-2xl border-line flex flex-col
+      className="absolute z-20 bg-card shadow-2xl border-line flex flex-col
         inset-x-0 bottom-0 max-h-[88dvh] rounded-t-3xl border-t pb-[env(safe-area-inset-bottom)]
         md:inset-x-auto md:right-3 md:top-3 md:bottom-3 md:w-[380px] md:max-h-none md:rounded-3xl md:border"
     >
       <div className="flex justify-end p-2 pb-0">
-        <button onClick={onClose} className="p-2 rounded-xl hover:bg-black/5 cursor-pointer" aria-label="Fechar">
+        <button onClick={onClose} className="p-2 rounded-xl hover:bg-ink/5 cursor-pointer" aria-label="Fechar">
           <X size={18} />
         </button>
       </div>
@@ -251,7 +251,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function IconBtn({ title, onClick, children }: { title: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button onClick={onClick} title={title} aria-label={title} className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-black/5 cursor-pointer">
+    <button onClick={onClick} title={title} aria-label={title} className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-ink/5 cursor-pointer">
       {children}
     </button>
   );

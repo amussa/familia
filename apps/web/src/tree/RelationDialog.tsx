@@ -105,9 +105,9 @@ export function RelationDialog({
               <Trash2 size={16} /> Remover esta relação
             </Button>
           ) : (
-            <div className="rounded-2xl border border-red-200 bg-red-50 p-3 space-y-3">
-              <p className="text-sm text-red-900">{consequence(graph, person, other, relation)}</p>
-              <p className="text-xs text-red-900/70">As pessoas não são apagadas, só a relação entre elas.</p>
+            <div className="rounded-2xl border border-danger/30 bg-danger-soft p-3 space-y-3">
+              <p className="text-sm text-danger">{consequence(graph, person, other, relation)}</p>
+              <p className="text-xs text-danger/70">As pessoas não são apagadas, só a relação entre elas.</p>
               <div className="flex gap-2">
                 <Button
                   className={cx("flex-1 bg-red-700 hover:bg-red-800")}

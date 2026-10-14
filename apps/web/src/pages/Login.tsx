@@ -94,7 +94,7 @@ export function Login({ banner }: { banner?: ReactNode }) {
           <p className="text-sm text-muted">A árvore da nossa família, construída em conjunto.</p>
         </div>
         {banner}
-        <form onSubmit={submit} className="bg-white rounded-3xl border border-line shadow-sm p-6 space-y-4">
+        <form onSubmit={submit} className="bg-card rounded-3xl border border-line shadow-sm p-6 space-y-4">
           {step.kind === "id" && (
             <>
               <Field label="O seu telefone ou email">

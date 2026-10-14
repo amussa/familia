@@ -22,7 +22,7 @@ export function NewPassword({ token, onDone }: { token: string; onDone: () => vo
   return (
     <div className="min-h-full grid place-items-center p-4">
       <form
-        className="w-full max-w-sm bg-white rounded-3xl border border-line shadow-sm p-6 space-y-4"
+        className="w-full max-w-sm bg-card rounded-3xl border border-line shadow-sm p-6 space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (password) save.mutate();
