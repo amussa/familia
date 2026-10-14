@@ -602,10 +602,10 @@ export const api = new Hono<AppEnv>()
   })
 
   // ---------- Link público da família ----------
-  /** Link permanente para entrar na família (criado na primeira vez que o dono o pede). */
+  /** Link permanente para entrar na família (criado na primeira vez que alguém o pede). Qualquer membro o pode partilhar. */
   .get("/trees/:id/join-link", async (c) => {
     const treeId = c.req.param("id");
-    await requireRole(c.var.user.id, treeId, "owner");
+    await requireRole(c.var.user.id, treeId, "viewer");
     return c.json(await ensureJoinLink(treeId));
   })
 

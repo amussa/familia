@@ -314,7 +314,7 @@ function ShareDialog({
         <Activity treeId={tree.id} />
       ) : (
         <div className="space-y-5">
-          {isOwner && <JoinLinkCard tree={tree} />}
+          <JoinLinkCard tree={tree} isOwner={isOwner} />
 
           <section className="space-y-1">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted mb-1">Quem já faz parte ({members.data?.length ?? "…"})</h3>
@@ -374,8 +374,8 @@ function ShareDialog({
   );
 }
 
-/** Link público e permanente para entrar na família. */
-function JoinLinkCard({ tree }: { tree: TreeSummary }) {
+/** Link público e permanente para entrar na família. Todos o partilham; só o dono muda o papel ou gera outro. */
+function JoinLinkCard({ tree, isOwner }: { tree: TreeSummary; isOwner: boolean }) {
   const qc = useQueryClient();
   const link = useQuery({ queryKey: ["join-link", tree.id], queryFn: () => api.joinLink(tree.id) });
   const update = useMutation({
@@ -393,23 +393,29 @@ function JoinLinkCard({ tree }: { tree: TreeSummary }) {
       {link.data ? (
         <>
           <ShareButtons url={link.data.url} message={`Olá! Junta-te à árvore da nossa família «${tree.name}» 🌳 ${link.data.url}`} />
-          <div>
-            <p className="text-xs text-muted mb-1">Quem entra pelo link…</p>
-            <Segmented
-              value={link.data.role}
-              onChange={(role) => update.mutate({ role })}
-              options={[
-                { value: "editor", label: "pode editar" },
-                { value: "viewer", label: "só pode ver" },
-              ]}
-            />
-          </div>
-          <button
-            onClick={() => confirm("Gerar um link novo? O link atual deixa de funcionar.") && update.mutate({ regenerate: true })}
-            className="text-xs text-muted underline underline-offset-2 cursor-pointer"
-          >
-            Gerar link novo (o atual deixa de funcionar)
-          </button>
+          {isOwner ? (
+            <>
+              <div>
+                <p className="text-xs text-muted mb-1">Quem entra pelo link…</p>
+                <Segmented
+                  value={link.data.role}
+                  onChange={(role) => update.mutate({ role })}
+                  options={[
+                    { value: "editor", label: "pode editar" },
+                    { value: "viewer", label: "só pode ver" },
+                  ]}
+                />
+              </div>
+              <button
+                onClick={() => confirm("Gerar um link novo? O link atual deixa de funcionar.") && update.mutate({ regenerate: true })}
+                className="text-xs text-muted underline underline-offset-2 cursor-pointer"
+              >
+                Gerar link novo (o atual deixa de funcionar)
+              </button>
+            </>
+          ) : (
+            <p className="text-xs text-muted">Quem entra pelo link {link.data.role === "editor" ? "pode editar a árvore" : "só pode ver a árvore"}.</p>
+          )}
         </>
       ) : (
         <p className="text-sm text-muted">A preparar o link…</p>
