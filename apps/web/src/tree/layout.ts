@@ -17,11 +17,47 @@ let elk: Promise<ElkInstance> | undefined;
 const getElk = () => (elk ??= import("elkjs/lib/elk.bundled.js").then((m) => new m.default()));
 
 /**
- * Atribui uma geração a cada pessoa: cônjuges na mesma geração, filhos abaixo dos pais.
+ * Geração relativa de cada pessoa, percorrendo a família em todas as direções a partir de alguém:
+ * cônjuge e irmão = mesma geração, pai/mãe = uma acima, filho = uma abaixo. Assim dois ramos
+ * ligados por um casamento ficam alinhados entre si (os irmãos de cada cônjuge na mesma linha).
+ */
+function relativeGenerations(persons: Person[], unions: Union[]) {
+  const links = new Map<string, { to: string; d: number }[]>(persons.map((p) => [p.id, []]));
+  const link = (a: string, b: string, d: number) => {
+    links.get(a)?.push({ to: b, d });
+    links.get(b)?.push({ to: a, d: -d });
+  };
+  for (const u of unions) {
+    const ps = [u.partnerA, u.partnerB].filter((p): p is string => !!p);
+    if (ps.length === 2) link(ps[0], ps[1], 0);
+    for (const c of u.children) ps.forEach((p) => link(p, c, 1));
+    // irmãos (também sem pais conhecidos) na mesma geração
+    for (let i = 1; i < u.children.length; i++) link(u.children[0], u.children[i], 0);
+  }
+  const gen = new Map<string, number>();
+  for (const start of persons) {
+    if (gen.has(start.id)) continue;
+    gen.set(start.id, 0);
+    const queue = [start.id];
+    while (queue.length) {
+      const cur = queue.shift()!;
+      for (const { to, d } of links.get(cur) ?? []) {
+        if (gen.has(to)) continue; // casamentos entre gerações: o primeiro caminho decide, o ajuste abaixo corrige
+        gen.set(to, gen.get(cur)! + d);
+        queue.push(to);
+      }
+    }
+  }
+  return gen;
+}
+
+/**
+ * Atribui uma geração a cada pessoa: parte das gerações relativas e só corrige o que for
+ * impossível (um filho tem de ficar abaixo dos pais; cônjuges na mesma linha).
  * Só aumenta valores, por isso termina; o limite protege contra dados inconsistentes.
  */
 export function generations(persons: Person[], unions: Union[]) {
-  const gen = new Map(persons.map((p) => [p.id, 0]));
+  const gen = relativeGenerations(persons, unions);
   const get = (id: string | null) => (id ? (gen.get(id) ?? 0) : 0);
   const partnersOf = (u: Union) => [u.partnerA, u.partnerB].filter((p): p is string => !!p);
 
