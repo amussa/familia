@@ -159,8 +159,7 @@ export function PersonPanel({
 
         {canEdit && !rel.parentUnion && !rel.ownUnions.length && (
           <p className="text-sm bg-brand-soft text-brand rounded-xl p-3">
-            Esta pessoa ainda não tem ligações. Use os botões + abaixo e escolha “Já está na árvore”, ou arraste do cartão dela até
-            um familiar.
+            Esta pessoa ainda não tem ligações. Use os botões + abaixo e escolha “Já está na árvore”.
           </p>
         )}
 

@@ -7,14 +7,12 @@ import { photoUrl } from "../lib/api";
 import { PERSON_H, PERSON_W, UNION_SIZE } from "./layout";
 
 export interface TreeActions {
-  canEdit: boolean;
   /** botões + à volta do cartão (desktop); no telemóvel há a barra de ações */
   inlineAdd: boolean;
   rootId: string | null;
   onAdd: (personId: string, relation: Relation) => void;
 }
 export const TreeActionsContext = createContext<TreeActions>({
-  canEdit: false,
   inlineAdd: false,
   rootId: null,
   onAdd: () => {},
@@ -66,13 +64,13 @@ const addButtons: { relation: Relation; label: string; className: string }[] = [
 ];
 
 export const PersonNode = memo(function PersonNode({ data, selected }: NodeProps<PersonNodeType>) {
-  const { canEdit, inlineAdd, rootId, onAdd } = useContext(TreeActionsContext);
+  const { inlineAdd, rootId, onAdd } = useContext(TreeActionsContext);
   const p = data.person;
   const g = genderStyle[p.gender];
 
   return (
     <div className="relative" style={{ width: PERSON_W, height: PERSON_H }}>
-      <Handle type="target" id="t" position={Position.Top} isConnectable={canEdit} />
+      <Handle type="target" id="t" position={Position.Top} isConnectable={false} />
       <div
         className={cx(
           "h-full rounded-2xl bg-card border flex items-center gap-3 pl-3 pr-3 overflow-hidden relative cursor-pointer transition-shadow",
@@ -94,7 +92,7 @@ export const PersonNode = memo(function PersonNode({ data, selected }: NodeProps
         </div>
         {rootId === p.id && <Star size={14} className="absolute top-2 right-2 text-amber-500 fill-amber-400" aria-label="Pessoa principal" />}
       </div>
-      <Handle type="source" id="b" position={Position.Bottom} isConnectable={canEdit} />
+      <Handle type="source" id="b" position={Position.Bottom} isConnectable={false} />
       {data.isolated && (
         <div className="absolute -top-2.5 left-4 px-2 rounded-full bg-paper border border-dashed border-muted/60 text-[10px] leading-4 text-muted">
           sem ligação

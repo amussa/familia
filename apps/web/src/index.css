@@ -73,28 +73,13 @@ body {
   stroke: var(--color-edge);
   stroke-width: 1.6;
 }
+/* as ligações fazem-se pelos botões, não por arrasto; os pontos ficam invisíveis mas presentes,
+   porque as linhas precisam deles para se desenharem */
 .react-flow__handle {
-  width: 10px;
-  height: 10px;
-  border: 2px solid white;
-  background: var(--color-brand);
-  opacity: 0;
-  transition: opacity 120ms;
-}
-.react-flow__node:hover .react-flow__handle,
-.react-flow__node.selected .react-flow__handle,
-.react-flow.connecting .react-flow__handle {
-  opacity: 1;
+  visibility: hidden;
+  pointer-events: none;
 }
 .react-flow__attribution {
   display: none;
 }
 
-/* no telemóvel liga-se pelos botões, não por arrasto */
-@media (max-width: 767px) {
-  /* invisíveis mas presentes: as linhas precisam deles para se desenharem */
-  .react-flow__handle {
-    visibility: hidden;
-    pointer-events: none;
-  }
-}

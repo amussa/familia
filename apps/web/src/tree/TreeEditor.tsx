@@ -2,13 +2,11 @@ import { fullName, type Relation, type TreeGraph } from "@familia/shared";
 import {
   Background,
   BackgroundVariant,
-  ConnectionMode,
   Controls,
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
-  type Connection,
   type Edge,
   type Node,
 } from "@xyflow/react";
@@ -16,7 +14,7 @@ import { LocateFixed, Search, Sparkles, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
-import { LinkDialog, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
+import { QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
 import { useTheme } from "../lib/theme";
 import { FORMATS, type Format } from "./format";
 import { layoutTree, PERSON_H, PERSON_W } from "./layout";
@@ -44,7 +42,6 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
   const [edges, setEdges] = useState<Edge[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [addReq, setAddReq] = useState<{ personId: string; relation: Relation } | null>(null);
-  const [linkReq, setLinkReq] = useState<{ from: string; to: string } | null>(null);
   const [animate, setAnimate] = useState(false);
   const [showNewPerson, setShowNewPerson] = useState(false);
   const [describeFor, setDescribeFor] = useState<string | null>(null);
@@ -202,21 +199,12 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
 
   const actions = useMemo<TreeActions>(
     () => ({
-      canEdit,
       // com IA, o painel mostra "Descrever a família"; os + à volta do cartão ficam só sem IA
       inlineAdd: canEdit && !isMobile && !graph.aiEnabled,
       rootId: graph.tree.rootPersonId,
       onAdd: (personId, relation) => setAddReq({ personId, relation }),
     }),
     [canEdit, isMobile, graph.aiEnabled, graph.tree.rootPersonId],
-  );
-
-  const onConnect = useCallback(
-    (c: Connection) => {
-      const persons = new Set(graph.persons.map((p) => p.id));
-      if (c.source !== c.target && persons.has(c.source) && persons.has(c.target)) setLinkReq({ from: c.source, to: c.target });
-    },
-    [graph.persons],
   );
 
   const select = (id: string) => {
@@ -244,11 +232,7 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           nodesDraggable={false}
-          nodesConnectable={canEdit && !isMobile}
-          connectionMode={ConnectionMode.Loose}
-          connectionRadius={40}
-          isValidConnection={(c) => c.source !== c.target && graph.persons.some((p) => p.id === c.target)}
-          onConnect={onConnect}
+          nodesConnectable={false}
           onNodeClick={(_, n) => n.type === "person" && tapNode(n.id)}
           onPaneClick={closeSelection}
           zoomOnDoubleClick={false}
@@ -292,9 +276,7 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
         {graph.persons.length > 0 && canEdit && !selected && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
             <div className="text-xs text-muted bg-card/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
-              {isMobile
-                ? "Toque numa pessoa para adicionar familiares"
-                : "Clique numa pessoa para adicionar familiares · arraste entre pessoas para as ligar"}
+              {isMobile ? "Toque" : "Clique"} numa pessoa para adicionar familiares
             </div>
           </div>
         )}
@@ -361,7 +343,6 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
             }}
           />
         )}
-        {linkReq && <LinkDialog graph={graph} fromId={linkReq.from} toId={linkReq.to} onClose={() => setLinkReq(null)} />}
       </div>
     </TreeActionsContext.Provider>
   );
@@ -450,7 +431,7 @@ function NewPersonDialog({ graph, onClose, onCreated }: { graph: TreeGraph; onCl
   return (
     <Modal title="Nova pessoa" onClose={onClose}>
       <p className="text-sm text-muted mb-4">
-        Fica na árvore sem ligação. Mais tarde, arraste-a até um familiar ou use os botões + para indicar o parentesco.
+        Fica na árvore sem ligação. Mais tarde, escolha-a na árvore e use os botões + para indicar o parentesco.
       </p>
       <PersonForm
         initial={toFormValues()}
