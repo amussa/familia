@@ -1,3 +1,7 @@
+/**
+ * Desenho da árvore (posições). As regras e as prioridades estão documentadas em
+ * docs/desenho-da-arvore.md — mantenha esse documento atualizado ao mudar este ficheiro.
+ */
 import type { Person, Union } from "@familia/shared";
 
 

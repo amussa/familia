@@ -2,7 +2,7 @@
 
 Árvore genealógica colaborativa: a árvore é o ecrã principal e tudo se faz sobre ela.
 
-- **Frontend** (`apps/web`): React + Vite, React Flow (canvas), ELK.js (layout automático), Tailwind
+- **Frontend** (`apps/web`): React + Vite, React Flow (canvas), layout próprio da árvore, Tailwind
 - **API** (`apps/api`): Hono + Drizzle ORM + PostgreSQL, autenticação com Better Auth, fotos com sharp
 - **Partilhado** (`packages/shared`): tipos e validação (zod)
 
@@ -18,6 +18,11 @@ npm run dev                   # web em http://localhost:5173, API em :3000
 
 Alterar o esquema: editar `apps/api/src/db/schema.ts` → `npm run db:generate` → commit da migração em `apps/api/drizzle/`.
 Em produção as migrações correm automaticamente ao arrancar.
+
+## Desenho da árvore
+
+As regras que decidem onde fica cada pessoa e cada linha (gerações, casais, irmãos, filhos por
+baixo dos pais e prioridades em caso de conflito) estão em [docs/desenho-da-arvore.md](docs/desenho-da-arvore.md).
 
 ## Modelo
 

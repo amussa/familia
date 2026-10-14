@@ -1,0 +1,150 @@
+# Regras do desenho da árvore
+
+Como a app decide onde fica cada pessoa e cada linha. O código está em
+[`apps/web/src/tree/layout.ts`](../apps/web/src/tree/layout.ts) (posições) e
+[`apps/web/src/tree/edges.tsx`](../apps/web/src/tree/edges.tsx) (linhas).
+
+O desenho é calculado no browser, sempre que a árvore muda, sem bibliotecas externas de layout.
+
+## Prioridades
+
+Quando as regras entram em conflito, ganha a de cima:
+
+1. **Gerações certas**: cada geração numa linha horizontal.
+2. **Casais juntos**: os cônjuges nunca ficam separados.
+3. **Irmãos juntos e pela ordem do texto**.
+4. **Filhos por baixo dos pais**, o melhor possível.
+
+A regra 4 é a única que pode ceder. Numa família com muitos casamentos entre ramos, há casos
+em que não é possível pôr todos os filhos debaixo dos pais sem partir um casal ou um grupo de
+irmãos. Nesses casos aceita-se uma linha mais longa ou um cruzamento.
+
+## 1. Gerações
+
+`relativeGenerations()` e `generations()`
+
+- As gerações são calculadas **por parentesco relativo**, percorrendo a família em todas as
+  direções a partir de qualquer pessoa:
+  - cônjuge e irmão: mesma geração;
+  - pai ou mãe: uma geração acima;
+  - filho ou filha: uma geração abaixo.
+- Assim, dois ramos ligados por um casamento ficam alinhados entre si, mesmo que um deles tenha
+  mais antepassados registados.
+- Se houver um casamento entre pessoas de gerações diferentes, o cálculo relativo não é
+  consistente. Um ajuste final garante que os cônjuges ficam na mesma linha e que um filho fica
+  sempre abaixo dos pais.
+
+## 2. Casais
+
+`coupleBlocks()`, `orderBlock()`
+
+- Cada casal é um **bloco**: os dois cartões lado a lado, a 28 px um do outro (`COUPLE_GAP`).
+  O resto do desenho move blocos inteiros, por isso um casal nunca é separado.
+- Quem tem vários cônjuges fica **ao centro**, com os cônjuges repartidos pelos dois lados.
+  Uma cadeia (A casado com B, B casado com C) é desenhada A, B, C.
+- Cada cônjuge fica virado para o lado da **sua própria família**, isto é, para o lado onde estão
+  os seus pais. Um cônjuge sem pais na árvore fica do lado de fora do grupo de irmãos do outro.
+- O **ponto do casal** (de onde descem os filhos) fica a meio dos dois, 18 px abaixo dos cartões
+  (`UNION_DROP`).
+
+## 3. Irmãos
+
+`union_children.position` (base de dados), `orderRows()`
+
+- Os irmãos ficam **juntos** na mesma linha.
+- A ordem é a **posição guardada** de cada filho:
+  - um filho novo fica no fim da lista quando é ligado aos pais;
+  - na descrição por IA, a IA lista as pessoas pela ordem em que aparecem no texto, por isso a
+    ordem é a do texto;
+  - editar uma pessoa (nome, datas, notas) **nunca** altera a posição.
+- Irmãos sem pais conhecidos (ligados só como irmãos) têm um ponto comum por cima do grupo.
+
+## 4. Casais que ligam duas famílias
+
+`orderRows()`
+
+Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de irmãos ao mesmo tempo.
+
+- O casal fica na família onde está **mais a meio** dos irmãos, para essa família não ser partida.
+  Exemplo: o Akil é o 2.º de 4 irmãos e a Aissa a 1.ª de 5, por isso o casal fica com os irmãos
+  do Akil.
+- Se o casal estiver **na ponta** de uma família, a família do outro cônjuge cola-se desse lado.
+  As famílias encadeadas formam um bloco de ordem fixa: «irmãos do Akil… Akil | Aissa | irmãos da
+  Aissa…».
+- Consequência inevitável: se o casal não estiver na ponta, a família do outro cônjuge não pode
+  ficar encostada a ele sem partir a primeira.
+
+## 5. Ordem das famílias em cada linha
+
+`familyOrder()` (ordem inicial), `orderRows()`
+
+- A ordem inicial percorre a família de cima para baixo, a partir dos antepassados mais antigos,
+  pondo cada pessoa junto dos irmãos já colocados.
+- Depois, em várias passagens (`orderRows()`):
+  - as famílias são ordenadas pela **posição dos pais** na linha de cima;
+  - quem não tem pais na árvore (linha de topo, ou casais «de fora») é ordenado pela posição dos
+    **filhos**;
+  - as cadeias de famílias (regra 4) são ordenadas pelo ponto onde deviam começar para cada
+    família ficar por baixo dos pais.
+
+## 6. Posições
+
+`layoutTree()`, `placeRow()`
+
+- Partindo da ordem de cada linha, várias **passagens alternadas** (de cima para baixo e de baixo
+  para cima) puxam:
+  - cada grupo de filhos para ficar **centrado por baixo do ponto dos pais**;
+  - cada casal para ficar **por cima do centro dos filhos**.
+- Em cada passagem, as posições de uma linha são as mais próximas das desejadas que mantêm a ordem
+  e o espaço mínimo de 40 px entre blocos (`BLOCK_GAP`). O cálculo é uma regressão isotónica,
+  em `placeRow()`.
+- A última passagem é de cima para baixo: no fim, os filhos ficam alinhados com os pais.
+- **Ajuste final:** o programa experimenta mover cada grupo de famílias para outras posições da
+  sua linha e mantém a mudança só se a distância total entre filhos e pais diminuir.
+- Cada geração fica a `PERSON_H + ROW_GAP` (76 + 92 px) da seguinte.
+
+## 7. Linhas
+
+`assignBusLanes()` (`layout.ts`), `PartnerEdge` e `ChildEdge` (`edges.tsx`)
+
+- **Cônjuge → ponto do casal:** desce a direito e segue na horizontal até ao ponto.
+- **Ponto do casal → filhos:** desce até à linha horizontal do casal, segue até cima de cada filho
+  e desce até ele.
+- **Faixas:** cada casal tem a sua linha horizontal. Quando as linhas de casais diferentes da
+  mesma geração se sobrepõem, ficam a alturas diferentes, para não parecerem uma só.
+- Os cantos são arredondados (raio 8 px). Um filho quase por baixo do ponto do casal tem uma curva
+  suave, em vez de um degrau minúsculo.
+- **Destaque:** ao selecionar uma pessoa, as linhas para os pais, os cônjuges e os filhos ficam a
+  verde, mais grossas e por cima das outras.
+
+## 8. Estabilidade
+
+`loadGraph()` em [`apps/api/src/graph.ts`](../apps/api/src/graph.ts)
+
+- O servidor envia sempre os dados pela mesma ordem: pessoas e casais por ordem de criação, filhos
+  pela posição guardada.
+- Como o desenho só depende dessa ordem e das relações, **editar dados de uma pessoa não
+  reorganiza a árvore**. Só as alterações de relações mudam o desenho.
+
+## Limitações conhecidas
+
+- Em famílias com muitos casamentos entre ramos, alguns grupos de filhos ficam desviados dos pais
+  ou as linhas cruzam-se (prioridade 4 a ceder às regras 2 e 3).
+- Quando um casal está na ponta de uma família, a família do outro cônjuge cola-se desse lado
+  mesmo que isso a ponha do lado oposto ao da ordem do texto (por exemplo, a Culssum fica à
+  esquerda da Jamila porque o Abdul Gani é o primeiro dos irmãos dele).
+- Mudar uma prioridade (por exemplo, aceitar irmãos fora da ordem do texto em troca de filhos mais
+  alinhados) é uma decisão de produto. Antes de mudar, convém medir numa árvore real.
+
+## Como verificar uma alteração
+
+Ao mexer no desenho, convém medir, numa árvore real ou parecida:
+
+- a distância média e máxima entre o centro de cada grupo de filhos e o ponto dos pais;
+- grupos de irmãos com alguém pelo meio que não seja irmão nem cônjuge de um irmão;
+- casais separados;
+- grupos de irmãos fora da ordem guardada;
+- sobreposição de cartões.
+
+Numa família simples, sem casamentos entre ramos (um casal, filhos e netos), os filhos devem ficar
+exatamente centrados por baixo dos pais (desvio 0).
