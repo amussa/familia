@@ -2,6 +2,7 @@ import {
   FACT_LABELS,
   fullName,
   isNewRef,
+  shortName,
   type DescribePlan,
   type Gender,
   type Person,
@@ -166,7 +167,7 @@ export function DescribeDialog({
 
   const selectedCount =
     relOn.filter(Boolean).length + updOn.filter(Boolean).length + factOn.filter(Boolean).length + people.filter((p) => !p.mergeInto).length;
-  const p1 = person.firstName;
+  const p1 = shortName(person);
 
   return (
     <Modal

@@ -331,3 +331,6 @@ export function displayIdentifier(email: string) {
   if (d.startsWith("258") && d.length === 12) return `+258 ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8)}`;
   return `+${d}`;
 }
+
+/** Primeiro nome, para botões e títulos curtos ("Aissa Nuro Momade" → "Aissa"). */
+export const shortName = (p: { firstName: string }) => p.firstName.trim().split(/\s+/)[0];

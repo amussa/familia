@@ -1,4 +1,4 @@
-import { fullName, lifeSpan, type Person, type Relation, type TreeGraph } from "@familia/shared";
+import { fullName, lifeSpan, shortName, type Person, type Relation, type TreeGraph } from "@familia/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Camera, ChevronDown, History, MapPin, MoreHorizontal, Pencil, Plus, Sparkles, Star, StarOff, Trash2, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -104,7 +104,7 @@ export function PersonPanel({
 
         {canEdit && onDescribe && !editing && (
           <Button className="w-full h-12 text-base shadow-md" onClick={onDescribe}>
-            <Sparkles size={18} /> Descrever a família de {person.firstName}
+            <Sparkles size={18} className="shrink-0" /> <span className="truncate">Descrever a família de {shortName(person)}</span>
           </Button>
         )}
 

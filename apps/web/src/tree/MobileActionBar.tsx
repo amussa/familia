@@ -1,4 +1,4 @@
-import { lifeSpan, type Person, type Relation } from "@familia/shared";
+import { lifeSpan, shortName, type Person, type Relation } from "@familia/shared";
 import { ArrowDown, ArrowUp, ChevronRight, Heart, Sparkles, Users, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Avatar } from "./nodes";
@@ -50,9 +50,9 @@ export function MobileActionBar({
       {canEdit && onDescribe && (
         <button
           onClick={onDescribe}
-          className="mt-3 w-full h-14 flex items-center justify-center gap-2 rounded-2xl bg-brand text-white text-base font-semibold shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+          className="mt-3 w-full h-14 px-4 min-w-0 flex items-center justify-center gap-2 rounded-2xl bg-brand text-white text-base font-semibold shadow-md active:scale-[0.99] transition-transform cursor-pointer"
         >
-          <Sparkles size={20} /> Descrever a família de {person.firstName}
+          <Sparkles size={20} className="shrink-0" /> <span className="truncate">Descrever a família de {shortName(person)}</span>
         </button>
       )}
       {/* botões manuais só quando a descrição por IA não está disponível (continuam em "Ver detalhes") */}
