@@ -27,13 +27,16 @@ export function HistoryList({ entries, empty = "Sem registos" }: { entries: Audi
               )}
               <p className="text-xs text-muted mt-0.5">
                 {formatWhen(e.createdAt)}
+                {e.meta.note === "Pela descrição" && <span className="ml-2 text-brand">✨ pela descrição</span>}
                 {e.meta.backfilled && (
                   <span className="ml-2 px-1.5 rounded border border-dashed border-muted/50" title={e.meta.note}>
                     reconstruído
                   </span>
                 )}
               </p>
-              {e.meta.backfilled && e.meta.note && <p className="text-xs text-muted/80 italic">{e.meta.note}</p>}
+              {e.meta.note && e.meta.note !== "Pela descrição" && e.action !== "describe.apply" && (
+                <p className="text-xs text-muted/80 italic">{e.meta.note}</p>
+              )}
             </div>
           </li>
         );

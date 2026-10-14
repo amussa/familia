@@ -1,5 +1,5 @@
 import { lifeSpan, type Person, type Relation } from "@familia/shared";
-import { ArrowDown, ArrowUp, ChevronRight, Heart, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Heart, Sparkles, Users, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Avatar } from "./nodes";
 
@@ -17,10 +17,13 @@ export function MobileActionBar({
   onAdd,
   onDetails,
   onClose,
+  onDescribe,
 }: {
   person: Person;
   canEdit: boolean;
   onAdd: (relation: Relation) => void;
+  /** descrição por IA; ausente quando não está configurada */
+  onDescribe?: () => void;
   onDetails: () => void;
   onClose: () => void;
 }) {
@@ -44,9 +47,17 @@ export function MobileActionBar({
           <X size={20} />
         </button>
       </div>
+      {canEdit && onDescribe && (
+        <button
+          onClick={onDescribe}
+          className="mt-3 w-full h-14 flex items-center justify-center gap-2 rounded-2xl bg-brand text-white text-base font-semibold shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+        >
+          <Sparkles size={20} /> Descrever a família de {person.firstName}
+        </button>
+      )}
       {canEdit && (
         <>
-          <p className="text-xs font-medium text-muted mt-3 mb-2">Adicionar familiar</p>
+          <p className="text-xs font-medium text-muted mt-3 mb-2">{onDescribe ? "Ou adicionar um a um" : "Adicionar familiar"}</p>
           <div className="grid grid-cols-2 gap-2">
             {actions.map((a) => (
               <button

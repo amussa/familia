@@ -35,7 +35,7 @@ export async function loadGraph(db: Executor, treeId: string) {
       partnerB: u.partnerB,
       children: byUnion.get(u.id) ?? [],
     })),
-  } satisfies Omit<TreeGraph, "tree">;
+  } satisfies Pick<TreeGraph, "persons" | "unions">;
 }
 
 /** Vista em memória do grafo para validar e decidir ligações. */
@@ -191,6 +191,24 @@ export async function applyRelation(tx: Tx, treeId: string, input: RelationInput
   await cleanupUnions(tx, treeId);
   await assertAcyclic(tx, treeId);
   return other;
+}
+
+/** A relação "who é `is` de of" já existe? */
+export async function relationExists(tx: Executor, treeId: string, who: string, is: Relation, of: string) {
+  const { unions: current } = await loadGraph(tx, treeId);
+  const g = new Graph(current);
+  switch (is) {
+    case "parent":
+      return g.parents(of).includes(who);
+    case "child":
+      return g.parents(who).includes(of);
+    case "partner":
+      return g.partnersOf(who).includes(of);
+    case "sibling": {
+      const u = g.parentUnion(who);
+      return !!u && u.children.includes(of);
+    }
+  }
 }
 
 /**

@@ -85,6 +85,8 @@ export interface TreeSummary {
 
 export interface TreeGraph {
   tree: TreeSummary;
+  /** o servidor tem a descrição por IA configurada */
+  aiEnabled: boolean;
   persons: Person[];
   unions: Union[];
 }
@@ -141,6 +143,7 @@ export type AuditAction =
   | "person.photo.delete"
   | "person.root"
   | "person.root.remove"
+  | "describe.apply"
   | "relation.add"
   | "relation.remove.parents"
   | "relation.remove.partner"
@@ -176,3 +179,82 @@ export interface AuditEntry {
   };
   createdAt: string;
 }
+
+// ---------- Descrição por IA ----------
+
+/** Referência a uma pessoa num plano: id de alguém que já existe, ou "new:N1" para uma pessoa nova. */
+export type PlanRef = string;
+export const isNewRef = (ref: PlanRef) => ref.startsWith("new:");
+
+export const DESCRIBE_MAX = 3000;
+
+export const describeInput = z.object({
+  personId: z.string(),
+  text: z.string().trim().min(3, "Escreva um pouco mais").max(DESCRIBE_MAX, "Texto demasiado longo"),
+});
+
+export const UPDATE_FIELDS = ["firstName", "lastName", "gender", "birthDate", "deathDate", "birthPlace", "notes"] as const;
+export type UpdateField = (typeof UPDATE_FIELDS)[number];
+
+export interface PlanNewPerson {
+  ref: PlanRef; // "new:N1"
+  firstName: string;
+  lastName: string | null;
+  gender: Gender;
+  birthDate: string | null;
+  deathDate: string | null;
+  birthPlace: string | null;
+  /** id de alguém na árvore que pode ser a mesma pessoa */
+  possibleMatch: string | null;
+}
+
+/** `who` é `is` de `of` — ex.: { who: "new:N1", is: "child", of: "<id>" } → N1 é filho/a de <id>. */
+export interface PlanRelation {
+  who: PlanRef;
+  is: Relation;
+  of: PlanRef;
+}
+
+export interface PlanUpdate {
+  personId: string;
+  field: UpdateField;
+  value: string | null;
+}
+
+export interface DescribePlan {
+  summary: string;
+  newPeople: PlanNewPerson[];
+  relations: PlanRelation[];
+  updates: PlanUpdate[];
+  doubts: string[];
+}
+
+const partialDateOrNull = z
+  .string()
+  .regex(/^\d{4}(-\d{2}(-\d{2})?)?$/)
+  .nullable();
+
+export const applyPlanInput = z.object({
+  personId: z.string(),
+  text: z.string().max(DESCRIBE_MAX),
+  newPeople: z
+    .array(
+      z.object({
+        ref: z.string().regex(/^new:N\d+$/),
+        firstName: z.string().trim().min(1).max(100),
+        lastName: z.string().trim().max(100).nullable(),
+        gender: z.enum(GENDERS),
+        birthDate: partialDateOrNull,
+        deathDate: partialDateOrNull,
+        birthPlace: z.string().trim().max(200).nullable(),
+        /** em vez de criar, usar esta pessoa que já existe */
+        mergeInto: z.string().nullable(),
+      }),
+    )
+    .max(50),
+  relations: z.array(z.object({ who: z.string(), is: z.enum(RELATIONS), of: z.string() })).max(100),
+  updates: z
+    .array(z.object({ personId: z.string(), field: z.enum(UPDATE_FIELDS), value: z.string().max(5000).nullable() }))
+    .max(50),
+});
+export type ApplyPlanInput = z.input<typeof applyPlanInput>;

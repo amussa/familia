@@ -1,6 +1,6 @@
 import { fullName, lifeSpan, type Person, type Relation, type TreeGraph } from "@familia/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, ChevronDown, History, MapPin, MoreHorizontal, Pencil, Plus, Star, StarOff, Trash2, X } from "lucide-react";
+import { Camera, ChevronDown, History, MapPin, MoreHorizontal, Pencil, Plus, Sparkles, Star, StarOff, Trash2, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { HistoryList } from "../components/History";
 import { Button, ErrorText, cx } from "../components/ui";
@@ -19,12 +19,14 @@ export function PersonPanel({
   onClose,
   onSelect,
   onAdd,
+  onDescribe,
 }: {
   graph: TreeGraph;
   person: Person;
   onClose: () => void;
   onSelect: (id: string) => void;
   onAdd: (relation: Relation) => void;
+  onDescribe?: () => void;
 }) {
   const canEdit = graph.tree.role !== "viewer";
   const [editing, setEditing] = useState(false);
@@ -96,6 +98,12 @@ export function PersonPanel({
             )}
           </div>
         </div>
+
+        {canEdit && onDescribe && !editing && (
+          <Button className="w-full h-12 text-base shadow-md" onClick={onDescribe}>
+            <Sparkles size={18} /> Descrever a família de {person.firstName}
+          </Button>
+        )}
 
         {editing ? (
           <PersonForm

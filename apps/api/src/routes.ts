@@ -3,6 +3,10 @@ import {
   inviteInput,
   personPatch,
   RELATIONS,
+  applyPlanInput,
+  describeInput,
+  isNewRef,
+  type Relation,
   relationChangeInput,
   relationInput,
   treeInput,
@@ -24,7 +28,8 @@ import { db } from "./db";
 import { audit, diff, namesOf, toEntry } from "./audit";
 import { auditLog, invites, persons, treeMembers, trees, unionChildren, unions, user } from "./db/schema";
 import { env } from "./env";
-import { applyRelation, badRequest, cleanupUnions, loadGraph, removeRelation } from "./graph";
+import { aiEnabled, checkRate, interpret } from "./ai";
+import { applyRelation, badRequest, cleanupUnions, loadGraph, relationExists, removeRelation } from "./graph";
 
 function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
   const r = schema.safeParse(data);
@@ -35,7 +40,7 @@ function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
 async function graphResponse(treeId: string, role: TreeSummary["role"]): Promise<TreeGraph> {
   const [t] = await db.select().from(trees).where(eq(trees.id, treeId));
   const g = await loadGraph(db, treeId);
-  return { tree: { id: t.id, name: t.name, role, rootPersonId: t.rootPersonId }, ...g };
+  return { tree: { id: t.id, name: t.name, role, rootPersonId: t.rootPersonId }, aiEnabled: aiEnabled(), ...g };
 }
 
 async function personTree(personId: string) {
@@ -285,6 +290,112 @@ export const api = new Hono<AppEnv>()
       });
     }
     return c.json({ graph: await graphResponse(treeId, role) });
+  })
+
+  // ---------- Descrição por IA ----------
+  /** Interpreta a descrição e devolve um plano para o utilizador confirmar. Não grava nada. */
+  .post("/trees/:id/describe", async (c) => {
+    const treeId = c.req.param("id");
+    await requireRole(c.var.user.id, treeId, "editor");
+    const input = parse(describeInput, await c.req.json());
+    const g = await loadGraph(db, treeId);
+    const focus = g.persons.find((p) => p.id === input.personId);
+    if (!focus) badRequest("Pessoa não encontrada");
+    checkRate(c.var.user.id);
+    const plan = await interpret(g, focus, input.text, c.var.user.name.replace(/\s+/g, " "));
+    return c.json(plan);
+  })
+
+  /** Aplica o plano confirmado (possivelmente editado) numa única transação. */
+  .post("/trees/:id/describe/apply", async (c) => {
+    const treeId = c.req.param("id");
+    const role = await requireRole(c.var.user.id, treeId, "editor");
+    const input = parse(applyPlanInput, await c.req.json());
+    const result = await db.transaction(async (tx) => {
+      const inTree = new Set((await tx.select({ id: persons.id }).from(persons).where(eq(persons.treeId, treeId))).map((p) => p.id));
+      if (!inTree.has(input.personId)) badRequest("Pessoa não encontrada");
+      const note = "Pela descrição";
+      const ids = new Map<string, string>();
+      let created = 0;
+      for (const np of input.newPeople) {
+        if (np.mergeInto) {
+          if (!inTree.has(np.mergeInto)) badRequest("Pessoa não encontrada");
+          ids.set(np.ref, np.mergeInto);
+          continue;
+        }
+        const { ref: _r, mergeInto: _m, ...data } = np;
+        const [p] = await tx.insert(persons).values({ ...data, treeId }).returning({ id: persons.id });
+        ids.set(np.ref, p.id);
+        inTree.add(p.id);
+        created++;
+        await audit(tx, { treeId, user: c.var.user, action: "person.create", personId: p.id, meta: { personName: fullName(data), note } });
+      }
+      const resolve = (ref: string) => {
+        const id = isNewRef(ref) ? ids.get(ref) : ref;
+        if (!id || !inTree.has(id)) badRequest("O plano refere uma pessoa que não existe");
+        return id;
+      };
+      // casais primeiro, depois pais/filhos (os casais duplicados fundem-se), depois irmãos
+      const order: Record<Relation, number> = { partner: 0, parent: 1, child: 1, sibling: 2 };
+      const rels = input.relations.map((r) => ({ who: resolve(r.who), is: r.is, of: resolve(r.of) })).sort((a, b) => order[a.is] - order[b.is]);
+      let linked = 0;
+      let skipped = 0;
+      for (const r of rels) {
+        if (r.who === r.of) continue;
+        if (await relationExists(tx, treeId, r.who, r.is, r.of)) {
+          skipped++;
+          continue;
+        }
+        // "who é filho de of" aplica-se como "of é pai/mãe de who" (permite juntar o segundo progenitor)
+        const step = r.is === "child" ? { personId: r.who, relation: "parent" as const, existingId: r.of } : { personId: r.of, relation: r.is, existingId: r.who };
+        const names = await namesOf(tx, [step.personId, step.existingId]);
+        try {
+          await applyRelation(tx, treeId, step);
+        } catch (e) {
+          if (e instanceof HTTPException && e.status === 400)
+            badRequest(`${names[r.who] ?? "?"} → ${names[r.of] ?? "?"}: ${e.message}`);
+          throw e;
+        }
+        linked++;
+        await audit(tx, {
+          treeId,
+          user: c.var.user,
+          action: "relation.add",
+          personId: step.existingId,
+          relatedPersonId: step.personId,
+          meta: { relation: step.relation, personName: names[step.existingId], relatedName: names[step.personId], note },
+        });
+      }
+      let updated = 0;
+      for (const u of input.updates) {
+        const id = resolve(u.personId);
+        const [before] = await tx.select().from(persons).where(eq(persons.id, id));
+        // notas acrescentam-se às que já existem em vez de as substituir
+        const value = u.field === "notes" && before.notes && u.value ? `${before.notes}\n${u.value}` : u.value;
+        const patch = parse(personPatch, { [u.field]: value });
+        const changes = diff(before, patch);
+        if (!Object.keys(changes).length) continue;
+        await tx.update(persons).set(patch).where(eq(persons.id, id));
+        updated++;
+        await audit(tx, {
+          treeId,
+          user: c.var.user,
+          action: "person.update",
+          personId: id,
+          meta: { personName: fullName({ ...before, ...patch }), changes, note },
+        });
+      }
+      const focusName = (await namesOf(tx, [input.personId]))[input.personId];
+      await audit(tx, {
+        treeId,
+        user: c.var.user,
+        action: "describe.apply",
+        personId: input.personId,
+        meta: { personName: focusName, note: input.text.slice(0, 500) },
+      });
+      return { created, linked, skipped, updated };
+    });
+    return c.json({ ...result, graph: await graphResponse(treeId, role) });
   })
 
   .post("/trees/:id/root/:personId", async (c) => {

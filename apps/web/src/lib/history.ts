@@ -72,6 +72,8 @@ export function describe(e: AuditEntry): { text: string; details: string[] } {
         text: `corrigiu a relação de ${who} com ${other}`,
         details: [`${rel} → ${m.newRelation ? relationLabel[m.newRelation] : "?"}`],
       };
+    case "describe.apply":
+      return { text: `descreveu a família de ${who}`, details: m.note ? [`«${m.note.replace(/@\[([^\]]+)\]\([^)]+\)/g, "@$1")}»`] : [] };
     case "member.join":
       return { text: `juntou-se à árvore (${roleLabel[m.role ?? ""] ?? m.role})`, details: [] };
     case "member.remove":

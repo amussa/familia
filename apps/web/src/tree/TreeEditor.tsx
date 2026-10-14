@@ -23,6 +23,7 @@ import { PersonForm, toFormValues } from "./PersonForm";
 import { PersonPanel } from "./PersonPanel";
 import { MobileActionBar } from "./MobileActionBar";
 import { edgeTypes } from "./edges";
+import { DescribeDialog } from "./DescribeDialog";
 import { useIsMobile } from "../lib/useIsMobile";
 
 export function TreeEditor({ graph }: { graph: TreeGraph }) {
@@ -43,6 +44,8 @@ function Editor({ graph }: { graph: TreeGraph }) {
   const [linkReq, setLinkReq] = useState<{ from: string; to: string } | null>(null);
   const [animate, setAnimate] = useState(false);
   const [showNewPerson, setShowNewPerson] = useState(false);
+  const [describeFor, setDescribeFor] = useState<string | null>(null);
+  const describe = canEdit && graph.aiEnabled ? (id: string) => () => setDescribeFor(id) : () => undefined;
   const isMobile = useIsMobile();
   // telemóvel: a barra de ações aparece primeiro; os detalhes abrem a pedido
   const [details, setDetails] = useState(false);
@@ -240,6 +243,7 @@ function Editor({ graph }: { graph: TreeGraph }) {
             onAdd={(relation) => setAddReq({ personId: selected.id, relation })}
             onDetails={() => setDetails(true)}
             onClose={closeSelection}
+            onDescribe={describe(selected.id)}
           />
         )}
 
@@ -251,6 +255,21 @@ function Editor({ graph }: { graph: TreeGraph }) {
             onClose={isMobile ? () => setDetails(false) : closeSelection}
             onSelect={select}
             onAdd={(relation) => setAddReq({ personId: selected.id, relation })}
+            onDescribe={describe(selected.id)}
+          />
+        )}
+
+        {describeFor && graph.persons.some((p) => p.id === describeFor) && (
+          <DescribeDialog
+            graph={graph}
+            person={graph.persons.find((p) => p.id === describeFor)!}
+            onClose={() => setDescribeFor(null)}
+            onDone={(ids) => {
+              // mostra a família nova: enquadra a pessoa descrita e as novas, sem painel a tapar
+              setSelectedId(null);
+              setDetails(false);
+              requestAnimationFrame(() => rf.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.25, maxZoom: 1, duration: 500 }));
+            }}
           />
         )}
 

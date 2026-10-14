@@ -12,6 +12,7 @@
     "db:migrate": "tsx --env-file=../../.env src/migrate.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.133.0",
     "@familia/shared": "*",
     "@hono/node-server": "^2.1.4",
     "better-auth": "^1.7.7",
