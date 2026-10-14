@@ -113,6 +113,7 @@ export const persons = pgTable(
     birthDate: text("birth_date"),
     deathDate: text("death_date"),
     birthPlace: text("birth_place"),
+    deathPlace: text("death_place"),
     notes: text("notes"),
     photoFile: text("photo_file"),
     ...timestamps,
@@ -174,4 +175,53 @@ export const auditLog = pgTable(
     index("audit_person_idx").on(t.personId),
     index("audit_related_idx").on(t.relatedPersonId),
   ],
+);
+
+/**
+ * Texto original de cada descrição por IA, guardado sempre (mesmo que não seja confirmado),
+ * com o plano devolvido pela IA e o que o utilizador confirmou. Sem interface: é para consulta do sistema.
+ */
+export const descriptions = pgTable(
+  "descriptions",
+  {
+    id: id(),
+    treeId: text("tree_id")
+      .notNull()
+      .references(() => trees.id, { onDelete: "cascade" }),
+    // pessoa em foco (sem FK: a descrição continua a existir se a pessoa for apagada)
+    personId: text("person_id").notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    userName: text("user_name").notNull(),
+    text: text("text").notNull(),
+    model: text("model").notNull(),
+    plan: jsonb("plan").$type<Record<string, unknown>>(),
+    applied: jsonb("applied").$type<Record<string, unknown>>(),
+    status: text("status").notNull().default("interpreted"), // interpreted | applied
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+  },
+  (t) => [index("descriptions_tree_idx").on(t.treeId, t.createdAt)],
+);
+
+/** Factos sobre uma pessoa: profissão, onde viveu, estudos, religião, histórias… */
+export const personFacts = pgTable(
+  "person_facts",
+  {
+    id: id(),
+    treeId: text("tree_id")
+      .notNull()
+      .references(() => trees.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => persons.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    text: text("text").notNull(),
+    period: text("period"),
+    place: text("place"),
+    // de que descrição veio (para saber sempre a origem)
+    descriptionId: text("description_id").references(() => descriptions.id, { onDelete: "set null" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("facts_person_idx").on(t.personId), index("facts_tree_idx").on(t.treeId)],
 );

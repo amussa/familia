@@ -39,7 +39,7 @@ export async function namesOf(db: Executor, ids: (string | null | undefined)[]) 
   return Object.fromEntries(rows.map((r) => [r.id, fullName(r)])) as Record<string, string>;
 }
 
-const tracked = ["firstName", "lastName", "gender", "birthDate", "deathDate", "birthPlace", "notes"] as const;
+const tracked = ["firstName", "lastName", "gender", "birthDate", "deathDate", "birthPlace", "deathPlace", "notes"] as const;
 
 /** Campos alterados: { campo: [antes, depois] } */
 export function diff(before: Record<string, unknown>, patch: Record<string, unknown>) {

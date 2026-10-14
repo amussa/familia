@@ -11,6 +11,7 @@ export interface PersonFormValues {
   birthDate: string;
   deathDate: string;
   birthPlace: string;
+  deathPlace: string;
   notes: string;
 }
 
@@ -22,6 +23,7 @@ export function toFormValues(p?: Partial<PersonInput> | null): PersonFormValues 
     birthDate: formatDate(p?.birthDate),
     deathDate: formatDate(p?.deathDate),
     birthPlace: p?.birthPlace ?? "",
+    deathPlace: p?.deathPlace ?? "",
     notes: p?.notes ?? "",
   };
 }
@@ -46,6 +48,7 @@ export function toInput(v: PersonFormValues): PersonInput {
     birthDate,
     deathDate,
     birthPlace: v.birthPlace.trim() || null,
+    deathPlace: v.deathPlace.trim() || null,
     notes: v.notes.trim() || null,
   };
 }
@@ -102,16 +105,21 @@ export function PersonForm({
       </div>
       {!compact && (
         <>
-          <Field label="Local de nascimento">
-            <Input value={v.birthPlace} onChange={(e) => set("birthPlace")(e.target.value)} placeholder="ex.: Inhambane" />
-          </Field>
-          <Field label="Notas">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Onde nasceu">
+              <Input value={v.birthPlace} onChange={(e) => set("birthPlace")(e.target.value)} placeholder="ex.: Inhambane" />
+            </Field>
+            <Field label="Onde faleceu">
+              <Input value={v.deathPlace} onChange={(e) => set("deathPlace")(e.target.value)} placeholder="opcional" />
+            </Field>
+          </div>
+          <Field label="Outras informações">
             <textarea
               value={v.notes}
               onChange={(e) => set("notes")(e.target.value)}
               rows={4}
               className="w-full rounded-xl border border-line bg-white px-3 py-2 text-base sm:text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 resize-y"
-              placeholder="Histórias, profissão, curiosidades…"
+              placeholder="Tudo o resto: alcunhas, línguas que falava, curiosidades…"
             />
           </Field>
         </>

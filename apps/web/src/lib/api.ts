@@ -58,12 +58,13 @@ export const api = {
     fd.append("file", file);
     return req<WithGraph>("POST", `/persons/${id}/photo`, fd);
   },
+  deleteFact: (id: string) => req<WithGraph>("DELETE", `/facts/${id}`),
   deletePhoto: (id: string) => req<WithGraph>("DELETE", `/persons/${id}/photo`),
 
   describe: (treeId: string, personId: string, text: string) =>
     req<DescribePlan>("POST", `/trees/${treeId}/describe`, { personId, text }),
   applyPlan: (treeId: string, body: ApplyPlanInput) =>
-    req<WithGraph & { created: number; linked: number; skipped: number; updated: number }>(
+    req<WithGraph & { created: number; linked: number; skipped: number; updated: number; facts: number }>(
       "POST",
       `/trees/${treeId}/describe/apply`,
       body,

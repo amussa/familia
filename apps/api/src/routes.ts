@@ -11,6 +11,8 @@ import {
   relationInput,
   treeInput,
   type AuditEntry,
+  type DescribePlan,
+  type PersonFact,
   type Member,
   type TreeGraph,
   type TreeSummary,
@@ -26,9 +28,9 @@ import { z } from "zod";
 import { requireRole, requireUser, type AppEnv } from "./access";
 import { db } from "./db";
 import { audit, diff, namesOf, toEntry } from "./audit";
-import { auditLog, invites, persons, treeMembers, trees, unionChildren, unions, user } from "./db/schema";
+import { auditLog, descriptions, invites, personFacts, persons, treeMembers, trees, unionChildren, unions, user } from "./db/schema";
 import { env } from "./env";
-import { aiEnabled, checkRate, interpret } from "./ai";
+import { aiEnabled, checkRate, interpret, MODEL } from "./ai";
 import { applyRelation, badRequest, cleanupUnions, loadGraph, relationExists, removeRelation } from "./graph";
 
 function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
@@ -37,10 +39,23 @@ function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
   return r.data;
 }
 
+export async function loadFacts(treeId: string): Promise<PersonFact[]> {
+  const rows = await db.select().from(personFacts).where(eq(personFacts.treeId, treeId)).orderBy(personFacts.createdAt);
+  return rows.map((f) => ({
+    id: f.id,
+    personId: f.personId,
+    kind: f.kind as PersonFact["kind"],
+    text: f.text,
+    period: f.period,
+    place: f.place,
+    createdAt: f.createdAt.toISOString(),
+  }));
+}
+
 async function graphResponse(treeId: string, role: TreeSummary["role"]): Promise<TreeGraph> {
   const [t] = await db.select().from(trees).where(eq(trees.id, treeId));
-  const g = await loadGraph(db, treeId);
-  return { tree: { id: t.id, name: t.name, role, rootPersonId: t.rootPersonId }, aiEnabled: aiEnabled(), ...g };
+  const [g, facts] = await Promise.all([loadGraph(db, treeId), loadFacts(treeId)]);
+  return { tree: { id: t.id, name: t.name, role, rootPersonId: t.rootPersonId }, aiEnabled: aiEnabled(), facts, ...g };
 }
 
 async function personTree(personId: string) {
@@ -302,8 +317,14 @@ export const api = new Hono<AppEnv>()
     const focus = g.persons.find((p) => p.id === input.personId);
     if (!focus) badRequest("Pessoa não encontrada");
     checkRate(c.var.user.id);
-    const plan = await interpret(g, focus, input.text, c.var.user.name.replace(/\s+/g, " "));
-    return c.json(plan);
+    const writer = c.var.user.name.replace(/\s+/g, " ");
+    const { plan, raw } = await interpret(g, await loadFacts(treeId), focus, input.text, writer);
+    // o texto original fica sempre guardado, com o que a IA devolveu (mesmo que nunca seja confirmado)
+    const [d] = await db
+      .insert(descriptions)
+      .values({ treeId, personId: focus.id, userId: c.var.user.id, userName: writer, text: input.text, model: MODEL, plan: { raw, resolved: plan } })
+      .returning({ id: descriptions.id });
+    return c.json({ ...plan, descriptionId: d.id } satisfies DescribePlan);
   })
 
   /** Aplica o plano confirmado (possivelmente editado) numa única transação. */
@@ -311,6 +332,12 @@ export const api = new Hono<AppEnv>()
     const treeId = c.req.param("id");
     const role = await requireRole(c.var.user.id, treeId, "editor");
     const input = parse(applyPlanInput, await c.req.json());
+    const [desc] = await db
+      .select()
+      .from(descriptions)
+      .where(and(eq(descriptions.id, input.descriptionId), eq(descriptions.treeId, treeId)));
+    if (!desc) badRequest("Descrição não encontrada");
+    if (desc.status === "applied") badRequest("Esta descrição já foi confirmada");
     const result = await db.transaction(async (tx) => {
       const inTree = new Set((await tx.select({ id: persons.id }).from(persons).where(eq(persons.treeId, treeId))).map((p) => p.id));
       if (!inTree.has(input.personId)) badRequest("Pessoa não encontrada");
@@ -385,6 +412,33 @@ export const api = new Hono<AppEnv>()
           meta: { personName: fullName({ ...before, ...patch }), changes, note },
         });
       }
+      let factsAdded = 0;
+      for (const f of input.facts) {
+        const id = resolve(f.who);
+        await tx.insert(personFacts).values({
+          treeId,
+          personId: id,
+          kind: f.kind,
+          text: f.text,
+          period: f.period,
+          place: f.place,
+          descriptionId: desc.id,
+          createdBy: c.var.user.id,
+        });
+        factsAdded++;
+        const names = await namesOf(tx, [id]);
+        await audit(tx, {
+          treeId,
+          user: c.var.user,
+          action: "fact.add",
+          personId: id,
+          meta: { personName: names[id], fact: { kind: f.kind, text: f.text, period: f.period, place: f.place }, note },
+        });
+      }
+      await tx
+        .update(descriptions)
+        .set({ status: "applied", appliedAt: new Date(), applied: input as unknown as Record<string, unknown> })
+        .where(eq(descriptions.id, desc.id));
       const focusName = (await namesOf(tx, [input.personId]))[input.personId];
       await audit(tx, {
         treeId,
@@ -393,9 +447,28 @@ export const api = new Hono<AppEnv>()
         personId: input.personId,
         meta: { personName: focusName, note: input.text.slice(0, 500) },
       });
-      return { created, linked, skipped, updated };
+      return { created, linked, skipped, updated, facts: factsAdded };
     });
     return c.json({ ...result, graph: await graphResponse(treeId, role) });
+  })
+
+  /** Apaga um facto (profissão, onde viveu, história…). */
+  .delete("/facts/:id", async (c) => {
+    const [f] = await db.select().from(personFacts).where(eq(personFacts.id, c.req.param("id")));
+    if (!f) throw new HTTPException(404, { message: "Facto não encontrado" });
+    const role = await requireRole(c.var.user.id, f.treeId, "editor");
+    await db.transaction(async (tx) => {
+      const names = await namesOf(tx, [f.personId]);
+      await tx.delete(personFacts).where(eq(personFacts.id, f.id));
+      await audit(tx, {
+        treeId: f.treeId,
+        user: c.var.user,
+        action: "fact.delete",
+        personId: f.personId,
+        meta: { personName: names[f.personId], fact: { kind: f.kind as PersonFact["kind"], text: f.text, period: f.period, place: f.place } },
+      });
+    });
+    return c.json({ graph: await graphResponse(f.treeId, role) });
   })
 
   .post("/trees/:id/root/:personId", async (c) => {

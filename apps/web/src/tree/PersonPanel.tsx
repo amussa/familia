@@ -11,6 +11,7 @@ import { relatives } from "../lib/relations";
 import { useGraphMutation } from "./dialogs";
 import { Avatar } from "./nodes";
 import { PersonForm, toFormValues } from "./PersonForm";
+import { FactList } from "./facts";
 import { RelationDialog } from "./RelationDialog";
 
 export function PersonPanel({
@@ -45,7 +46,9 @@ export function PersonPanel({
   const [editRel, setEditRel] = useState<{ other: Person; relation: Relation } | null>(null);
   const setRoot = useGraphMutation(treeId, () => api.setRoot(treeId, person.id));
   const clearRoot = useGraphMutation(treeId, () => api.clearRoot(treeId));
-  const error = photo.error ?? remove.error ?? setRoot.error ?? clearRoot.error ?? removePhoto.error;
+  const deleteFact = useGraphMutation(treeId, (id: string) => api.deleteFact(id));
+  const facts = graph.facts.filter((f) => f.personId === person.id);
+  const error = photo.error ?? remove.error ?? setRoot.error ?? clearRoot.error ?? removePhoto.error ?? deleteFact.error;
   // quem só pode ver não recebe o botão ⋯
   const edit = (relation: Relation) => (canEdit ? (other: Person) => setEditRel({ other, relation }) : undefined);
 
@@ -93,7 +96,7 @@ export function PersonPanel({
             <p className="text-sm text-muted">{lifeSpan(person)}</p>
             {created && (
               <p className="text-xs text-muted/90 mt-1">
-                Adicionada por {created.userName.replace(/\s+/g, " ")} · {formatWhen(created.createdAt)}
+                {person.gender === "male" ? "Adicionado" : person.gender === "female" ? "Adicionada" : "Adicionado/a"} por {created.userName.replace(/\s+/g, " ")} · {formatWhen(created.createdAt)}
               </p>
             )}
           </div>
@@ -120,17 +123,32 @@ export function PersonPanel({
         ) : (
           <>
             <dl className="text-sm space-y-1.5">
-              {person.birthDate && <Row label="Nascimento">{formatDate(person.birthDate)}</Row>}
-              {person.deathDate && <Row label="Falecimento">{formatDate(person.deathDate)}</Row>}
-              {person.birthPlace && (
-                <Row label="Local">
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin size={13} /> {person.birthPlace}
-                  </span>
+              {(person.birthDate || person.birthPlace) && (
+                <Row label="Nascimento">
+                  <DateAndPlace date={person.birthDate} place={person.birthPlace} />
+                </Row>
+              )}
+              {(person.deathDate || person.deathPlace) && (
+                <Row label="Falecimento">
+                  <DateAndPlace date={person.deathDate} place={person.deathPlace} />
                 </Row>
               )}
             </dl>
-            {person.notes && <p className="text-sm whitespace-pre-wrap bg-paper rounded-xl p-3">{person.notes}</p>}
+            {facts.length > 0 && (
+              <section>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">Sobre {person.firstName}</h3>
+                <FactList
+                  facts={facts}
+                  onDelete={canEdit ? (f) => confirm(`Apagar «${f.text}»?`) && deleteFact.mutate(f.id) : undefined}
+                />
+              </section>
+            )}
+            {person.notes && (
+              <section>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">Outras informações</h3>
+                <p className="text-sm whitespace-pre-wrap bg-paper rounded-xl p-3">{person.notes}</p>
+              </section>
+            )}
             {canEdit && (
               <Button variant="secondary" className="w-full" onClick={() => setEditing(true)}>
                 <Pencil size={15} /> Editar dados
@@ -289,5 +307,19 @@ function Group({
         <p className="text-sm text-muted/80">—</p>
       )}
     </section>
+  );
+}
+
+function DateAndPlace({ date, place }: { date: string | null; place: string | null }) {
+  return (
+    <span className="inline-flex items-center gap-1 flex-wrap justify-end">
+      {date && formatDate(date)}
+      {date && place && " · "}
+      {place && (
+        <span className="inline-flex items-center gap-0.5">
+          <MapPin size={13} /> {place}
+        </span>
+      )}
+    </span>
   );
 }

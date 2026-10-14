@@ -15,6 +15,13 @@
       "when": 1791863831481,
       "tag": "0001_audit_log",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791950328085,
+      "tag": "0002_person_facts",
+      "breakpoints": true
     }
   ]
 }

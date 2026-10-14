@@ -22,6 +22,7 @@ export const personInput = z.object({
   birthDate: partialDate,
   deathDate: partialDate,
   birthPlace: z.string().trim().max(200).nullable().optional(),
+  deathPlace: z.string().trim().max(200).nullable().optional(),
   notes: z.string().max(5000).nullable().optional(),
 });
 export type PersonInput = z.input<typeof personInput>;
@@ -63,6 +64,7 @@ export interface Person {
   birthDate: string | null;
   deathDate: string | null;
   birthPlace: string | null;
+  deathPlace: string | null;
   notes: string | null;
   hasPhoto: boolean;
   updatedAt: string;
@@ -83,8 +85,30 @@ export interface TreeSummary {
   rootPersonId: string | null;
 }
 
+// tudo o que não cabe nestes tipos vai para o campo genérico da pessoa ("Outras informações" = notes)
+export const FACT_KINDS = ["occupation", "residence", "education", "religion", "story"] as const;
+export type FactKind = (typeof FACT_KINDS)[number];
+export const FACT_LABELS: Record<FactKind, string> = {
+  occupation: "Profissão",
+  residence: "Onde viveu",
+  education: "Estudos",
+  religion: "Religião",
+  story: "Histórias e factos",
+};
+
+export interface PersonFact {
+  id: string;
+  personId: string;
+  kind: FactKind;
+  text: string;
+  period: string | null;
+  place: string | null;
+  createdAt: string;
+}
+
 export interface TreeGraph {
   tree: TreeSummary;
+  facts: PersonFact[];
   /** o servidor tem a descrição por IA configurada */
   aiEnabled: boolean;
   persons: Person[];
@@ -144,6 +168,8 @@ export type AuditAction =
   | "person.root"
   | "person.root.remove"
   | "describe.apply"
+  | "fact.add"
+  | "fact.delete"
   | "relation.add"
   | "relation.remove.parents"
   | "relation.remove.partner"
@@ -173,6 +199,7 @@ export interface AuditEntry {
     to?: string;
     role?: Role;
     memberName?: string;
+    fact?: { kind: FactKind; text: string; period: string | null; place: string | null };
     /** registo reconstruído depois do facto (antes de o histórico existir) */
     backfilled?: boolean;
     note?: string;
@@ -193,7 +220,7 @@ export const describeInput = z.object({
   text: z.string().trim().min(3, "Escreva um pouco mais").max(DESCRIBE_MAX, "Texto demasiado longo"),
 });
 
-export const UPDATE_FIELDS = ["firstName", "lastName", "gender", "birthDate", "deathDate", "birthPlace", "notes"] as const;
+export const UPDATE_FIELDS = ["firstName", "lastName", "gender", "birthDate", "deathDate", "birthPlace", "deathPlace", "notes"] as const;
 export type UpdateField = (typeof UPDATE_FIELDS)[number];
 
 export interface PlanNewPerson {
@@ -204,6 +231,9 @@ export interface PlanNewPerson {
   birthDate: string | null;
   deathDate: string | null;
   birthPlace: string | null;
+  deathPlace: string | null;
+  /** campo genérico: tudo o que não cabe nos outros campos */
+  notes: string | null;
   /** id de alguém na árvore que pode ser a mesma pessoa */
   possibleMatch: string | null;
 }
@@ -221,8 +251,20 @@ export interface PlanUpdate {
   value: string | null;
 }
 
+/** Facto sobre uma pessoa (existente ou nova) extraído da descrição. */
+export interface PlanFact {
+  who: PlanRef;
+  kind: FactKind;
+  text: string;
+  period: string | null;
+  place: string | null;
+}
+
 export interface DescribePlan {
+  /** descrição guardada no servidor (texto original + plano) */
+  descriptionId: string;
   summary: string;
+  facts: PlanFact[];
   newPeople: PlanNewPerson[];
   relations: PlanRelation[];
   updates: PlanUpdate[];
@@ -236,6 +278,7 @@ const partialDateOrNull = z
 
 export const applyPlanInput = z.object({
   personId: z.string(),
+  descriptionId: z.string(),
   text: z.string().max(DESCRIBE_MAX),
   newPeople: z
     .array(
@@ -247,6 +290,8 @@ export const applyPlanInput = z.object({
         birthDate: partialDateOrNull,
         deathDate: partialDateOrNull,
         birthPlace: z.string().trim().max(200).nullable(),
+        deathPlace: z.string().trim().max(200).nullable(),
+        notes: z.string().trim().max(5000).nullable(),
         /** em vez de criar, usar esta pessoa que já existe */
         mergeInto: z.string().nullable(),
       }),
@@ -256,5 +301,16 @@ export const applyPlanInput = z.object({
   updates: z
     .array(z.object({ personId: z.string(), field: z.enum(UPDATE_FIELDS), value: z.string().max(5000).nullable() }))
     .max(50),
+  facts: z
+    .array(
+      z.object({
+        who: z.string(),
+        kind: z.enum(FACT_KINDS),
+        text: z.string().trim().min(1).max(2000),
+        period: z.string().trim().max(100).nullable(),
+        place: z.string().trim().max(200).nullable(),
+      }),
+    )
+    .max(100),
 });
 export type ApplyPlanInput = z.input<typeof applyPlanInput>;

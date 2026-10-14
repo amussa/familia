@@ -5,15 +5,19 @@ import {
   GENDERS,
   RELATIONS,
   UPDATE_FIELDS,
+  FACT_KINDS,
+  FACT_LABELS,
   type DescribePlan,
   type Person,
+  type PersonFact,
+  type PlanFact,
   type PlanRelation,
   type TreeGraph,
 } from "@familia/shared";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 
-const MODEL = "claude-opus-5-5";
+export const MODEL = "claude-opus-5-5";
 
 let client: Anthropic | null = null;
 export const aiEnabled = () => !!process.env.ANTHROPIC_API_KEY;
@@ -45,6 +49,8 @@ const AiPlan = z.object({
       birthDate: z.string().nullable().describe("AAAA, AAAA-MM ou AAAA-MM-DD"),
       deathDate: z.string().nullable().describe("AAAA, AAAA-MM ou AAAA-MM-DD"),
       birthPlace: z.string().nullable(),
+      deathPlace: z.string().nullable(),
+      notes: z.string().nullable().describe("Campo genérico: o que não cabe em nenhum outro campo nem em facts"),
       possibleMatch: z.string().nullable().describe("Código P… de alguém da árvore que talvez seja a mesma pessoa"),
     }),
   ),
@@ -62,24 +68,33 @@ const AiPlan = z.object({
       value: z.string().nullable(),
     }),
   ),
+  facts: z.array(
+    z.object({
+      who: z.string().describe("P… ou N…"),
+      kind: z.enum(FACT_KINDS),
+      text: z.string().describe("O facto numa frase curta, em português"),
+      period: z.string().nullable().describe('Quando, como foi dito: "1970–1985", "desde 2005", "nos anos 60"'),
+      place: z.string().nullable(),
+    }),
+  ),
   doubts: z.array(z.string()).describe("O que não percebeu ou falta saber, em português simples"),
 });
 
-const SYSTEM = `És o assistente de uma app de árvore genealógica usada por famílias em Moçambique, muitas vezes por pessoas sem experiência em tecnologia. A pessoa descreve, em texto livre e em português, a família de alguém da árvore. O teu trabalho é traduzir essa descrição num plano estruturado. Não gravas nada: a pessoa vai rever e confirmar o plano antes de ser aplicado.
+const SYSTEM = `És o assistente de uma app de árvore genealógica usada por famílias em Moçambique, muitas vezes por pessoas sem experiência em tecnologia. A pessoa descreve, em texto livre e em português, a família de alguém da árvore — quem são os parentes, e também a vida dessas pessoas. O teu trabalho é traduzir essa descrição num plano estruturado. Não gravas nada: a pessoa vai rever e confirmar o plano antes de ser aplicado.
 
-## Como a árvore funciona
+## Relações
 Só existem quatro relações básicas, sempre no formato "who é <is> de of":
 - parent: who é pai ou mãe de of
 - child: who é filho ou filha de of
 - partner: who é cônjuge (casado/a, companheiro/a, pai/mãe dos filhos em comum) de of
 - sibling: who é irmão ou irmã de of (ligar como irmão faz com que passe a ter os mesmos pais que of já tem registados)
 
-Cada pessoa tem no máximo dois pais. Os filhos de um casal ficam ligados aos dois: "têm dois filhos, Ali e Fátima" dá quatro relações (Ali child de cada um dos pais, Fátima child de cada um dos pais), e o casal em si dá uma relação partner.
+Cada pessoa tem no máximo dois pais. Os filhos de um casal ficam ligados aos dois: "têm dois filhos, Ali e Fátima" dá quatro relações (cada filho child de cada um dos pais), e o casal em si dá uma relação partner.
 
 Relações compostas (avô/avó, neto/a, tio/a, sobrinho/a, primo/a, cunhado/a, sogro/a, genro, nora, enteado/a, padrasto, madrasta, meio-irmão) traduzem-se em relações básicas passando pelas pessoas intermédias. Se a pessoa intermédia já está na árvore, usa-a. Se não está e o texto não a nomeia, não inventes ninguém: explica em doubts o que falta (ex.: "Para ligar a avó Amina, diga se é mãe do pai ou da mãe do Akil").
 
 ## Pessoas
-- A lista de pessoas da árvore vem com códigos P1, P2, … e as relações que já têm.
+- A lista de pessoas da árvore vem com códigos P1, P2, …, os seus dados e as relações que já têm.
 - Menções no formato @[Nome](P7) referem-se com certeza a essa pessoa.
 - Menções @Nome sem código são pessoas novas, escolhidas explicitamente pelo utilizador.
 - Nomes sem @: usa uma pessoa existente só se for claramente a mesma (mesmo nome, e coerente com idades e relações). Na dúvida, cria uma pessoa nova e indica em possibleMatch o P… parecido.
@@ -88,22 +103,30 @@ Relações compostas (avô/avó, neto/a, tio/a, sobrinho/a, primo/a, cunhado/a, 
 - Pessoas novas: códigos N1, N2, … Separa nome próprio e apelido como é costume em Moçambique (o último nome é normalmente o apelido; nomes compostos como "Abdul Gani" ficam no nome próprio). Não repitas a mesma pessoa nova duas vezes.
 - Género: deduz das palavras (filha, irmã, mãe, esposa → female; filho, irmão, pai, marido → male) ou de nomes inequívocos; caso contrário "unknown".
 
-## Datas e dados
-- Datas no formato AAAA, AAAA-MM ou AAAA-MM-DD. Só preenches o que o texto diz; nunca inventes datas.
-- "Nasceu em Inhambane" → birthPlace. Para pessoas que já existem, alterações de dados vão em updates (só quando o texto as indica claramente e são diferentes do que já está registado).
+## A vida das pessoas — onde vai cada informação
+Extrai tudo o que o texto diz sobre cada pessoa (a pessoa em foco e qualquer outra mencionada) e põe cada informação no sítio mais específico:
+1. Campos da pessoa: birthDate, deathDate (AAAA, AAAA-MM ou AAAA-MM-DD), birthPlace (onde nasceu), deathPlace (onde morreu/faleceu). Para pessoas novas preenche-os em newPeople; para pessoas que já existem usa updates — só se o texto o diz claramente e é diferente do que já está registado.
+2. facts, um por informação, com o tipo:
+   - occupation: profissão, trabalho, ofício, cargo ("era professor primário", "teve uma machamba", "trabalhou nos Caminhos de Ferro")
+   - residence: onde viveu ou vive ("viveu na Beira de 1970 a 1985", "mudou-se para Maputo")
+   - education: escola, estudos, formação
+   - religion: religião, igreja, mesquita, fé
+   - story: histórias, episódios, curiosidades, factos engraçados, traços de personalidade, gostos ("ganhava sempre ao xadrez", "fazia a melhor matapa da família")
+   Em cada facto: text numa frase curta e natural, period (quando, tal como foi dito, ou null) e place (onde, ou null). Não repitas factos que a pessoa já tem registados.
+3. Campo genérico (notes): tudo o resto que não cabe em nenhum dos anteriores (ex.: alcunhas, línguas que falava, causa de morte, outros detalhes). Para pessoas novas vai em newPeople.notes; para pessoas existentes vai em updates com field "notes" (é acrescentado ao que já lá está, nunca substitui). Nunca percas informação: se não sabes onde pôr algo, vai para notes.
+Nunca inventes datas, locais ou factos que o texto não diga.
 
 ## Regras
 - Não repitas relações que já existem na árvore.
 - Nunca crias contradições (ninguém é antepassado de si próprio; um casal não é também pai/filho).
-- Se o texto não tiver nada sobre família, devolve listas vazias e explica em doubts.
+- Se o texto não tiver nada sobre família nem sobre as pessoas, devolve listas vazias e explica em doubts.
 - doubts: só o que impede ligar alguém corretamente (ex.: de que lado é a avó). Não perguntes por datas, apelidos ou outros dados opcionais em falta — a pessoa pode acrescentá-los depois. Normalmente 0 a 2 dúvidas.
-- Factos que não cabem nos campos (ex.: "casou em 2005") podem ir em updates com field "notes", numa frase curta.
 - summary e doubts em português de Moçambique, frases curtas, tom simpático e simples, sem jargão técnico.`;
 
 const GENDER_PT = { male: "homem", female: "mulher", unknown: "género desconhecido" } as const;
 
 /** Descreve a árvore para a IA, com códigos curtos em vez de ids. */
-function treeContext(graph: Pick<TreeGraph, "persons" | "unions">) {
+function treeContext(graph: Pick<TreeGraph, "persons" | "unions">, facts: PersonFact[]) {
   const code = new Map(graph.persons.map((p, i) => [p.id, `P${i + 1}`]));
   const name = (id: string | null) => (id ? `${code.get(id)} ${fullName(graph.persons.find((p) => p.id === id)!)}` : "");
   const lines = graph.persons.map((p) => {
@@ -112,18 +135,25 @@ function treeContext(graph: Pick<TreeGraph, "persons" | "unions">) {
     const own = graph.unions.filter((u) => u.partnerA === p.id || u.partnerB === p.id);
     const partners = own.map((u) => (u.partnerA === p.id ? u.partnerB : u.partnerA)).filter(Boolean).map(name);
     const children = own.flatMap((u) => u.children).map(name);
-    const facts = [
+    const data = [
       GENDER_PT[p.gender],
       p.birthDate && `nasceu ${p.birthDate}`,
+      p.birthPlace && `em ${p.birthPlace}`,
       p.deathDate && `faleceu ${p.deathDate}`,
-      p.birthPlace && `natural de ${p.birthPlace}`,
+      p.deathPlace && `em ${p.deathPlace}`,
     ].filter(Boolean);
     const rels = [
       parents.length && `pais: ${parents.join(", ")}`,
       partners.length && `cônjuges: ${partners.join(", ")}`,
       children.length && `filhos: ${children.join(", ")}`,
     ].filter(Boolean);
-    return `${code.get(p.id)}: ${fullName(p)} (${facts.join(", ")})${rels.length ? ` — ${rels.join("; ")}` : ""}`;
+    const known = facts
+      .filter((f) => f.personId === p.id)
+      .map((f) => `${FACT_LABELS[f.kind]}: ${f.text}${f.period ? ` (${f.period})` : ""}${f.place ? ` — ${f.place}` : ""}`);
+    const extra = [...known, p.notes && `outras informações: ${p.notes.replace(/\s+/g, " ").slice(0, 300)}`].filter(Boolean);
+    return `${code.get(p.id)}: ${fullName(p)} (${data.join(", ")})${rels.length ? ` — ${rels.join("; ")}` : ""}${
+      extra.length ? `\n    ${extra.join("\n    ")}` : ""
+    }`;
   });
   return { code, text: lines.join("\n") || "(a árvore ainda está vazia)" };
 }
@@ -131,11 +161,12 @@ function treeContext(graph: Pick<TreeGraph, "persons" | "unions">) {
 /** Pede à IA o plano para a descrição; devolve-o já com ids reais. Não grava nada. */
 export async function interpret(
   graph: Pick<TreeGraph, "persons" | "unions">,
+  facts: PersonFact[],
   focus: Person,
   text: string,
   writerName: string,
-): Promise<DescribePlan> {
-  const { code, text: ctx } = treeContext(graph);
+): Promise<{ plan: Omit<DescribePlan, "descriptionId">; raw: unknown }> {
+  const { code, text: ctx } = treeContext(graph, facts);
   const byCode = new Map([...code].map(([id, c]) => [c, id]));
   // menções @[Nome](id) do cliente passam a @[Nome](P7)
   const described = text.replace(/@\[([^\]]+)\]\(([^)]+)\)/g, (_m, n, id) => (code.has(id) ? `@[${n}](${code.get(id)})` : `@${n}`));
@@ -160,9 +191,9 @@ export async function interpret(
   if (!plan) throw new HTTPException(502, { message: "A IA não devolveu uma resposta válida. Tente de novo." });
 
   // ---------- traduz códigos para ids e descarta o que não for válido ----------
-  const doubts = [...plan.doubts];
   const newRefs = new Map<string, string>();
   const dateOk = (d: string | null) => (d && /^\d{4}(-\d{2}(-\d{2})?)?$/.test(d) ? d : null);
+  const clean = (v: string | null) => v?.trim() || null;
   const newPeople = plan.newPeople
     .filter((n) => /^N\d+$/.test(n.ref) && n.firstName.trim() && !newRefs.has(n.ref))
     .map((n) => {
@@ -170,11 +201,13 @@ export async function interpret(
       return {
         ref: `new:${n.ref}`,
         firstName: n.firstName.trim(),
-        lastName: n.lastName?.trim() || null,
+        lastName: clean(n.lastName),
         gender: n.gender,
         birthDate: dateOk(n.birthDate),
         deathDate: dateOk(n.deathDate),
-        birthPlace: n.birthPlace?.trim() || null,
+        birthPlace: clean(n.birthPlace),
+        deathPlace: clean(n.deathPlace),
+        notes: clean(n.notes),
         possibleMatch: (n.possibleMatch && byCode.get(n.possibleMatch)) || null,
       };
     });
@@ -192,6 +225,12 @@ export async function interpret(
     .filter((u): u is DescribePlan["updates"][number] => !!u.personId)
     .filter((u) => (u.field === "birthDate" || u.field === "deathDate" ? u.value === null || !!dateOk(u.value) : true))
     .filter((u) => (u.field === "gender" ? (GENDERS as readonly (string | null)[]).includes(u.value) : true));
+  const planFacts: PlanFact[] = plan.facts
+    .map((f) => ({ who: resolve(f.who), kind: f.kind, text: f.text.trim(), period: clean(f.period), place: clean(f.place) }))
+    .filter((f): f is PlanFact => !!f.who && !!f.text);
 
-  return { summary: plan.summary, newPeople, relations, updates, doubts };
+  return {
+    plan: { summary: plan.summary, newPeople, relations, updates, facts: planFacts, doubts: plan.doubts },
+    raw: plan,
+  };
 }

@@ -1,4 +1,4 @@
-import type { AuditEntry, Relation } from "@familia/shared";
+import { FACT_LABELS, type AuditEntry, type Relation } from "@familia/shared";
 import { formatDate } from "./dates";
 
 const relationLabel: Record<Relation, string> = {
@@ -15,7 +15,8 @@ const fieldLabel: Record<string, string> = {
   birthDate: "Nascimento",
   deathDate: "Falecimento",
   birthPlace: "Local de nascimento",
-  notes: "Notas",
+  deathPlace: "Local de falecimento",
+  notes: "Outras informações",
 };
 
 const roleLabel: Record<string, string> = { owner: "dono", editor: "pode editar", viewer: "só ver" };
@@ -74,6 +75,12 @@ export function describe(e: AuditEntry): { text: string; details: string[] } {
       };
     case "describe.apply":
       return { text: `descreveu a família de ${who}`, details: m.note ? [`«${m.note.replace(/@\[([^\]]+)\]\([^)]+\)/g, "@$1")}»`] : [] };
+    case "fact.add":
+    case "fact.delete": {
+      const f = m.fact;
+      const what = f ? `${FACT_LABELS[f.kind]}: ${f.text}${f.period || f.place ? ` (${[f.period, f.place].filter(Boolean).join(", ")})` : ""}` : "";
+      return { text: `${e.action === "fact.add" ? "acrescentou" : "apagou"} um facto sobre ${who}`, details: what ? [what] : [] };
+    }
     case "member.join":
       return { text: `juntou-se à árvore (${roleLabel[m.role ?? ""] ?? m.role})`, details: [] };
     case "member.remove":

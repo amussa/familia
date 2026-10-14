@@ -1,4 +1,5 @@
 import {
+  FACT_LABELS,
   fullName,
   isNewRef,
   type DescribePlan,
@@ -17,6 +18,7 @@ import { MentionTextarea, serializeMentions, type Mention } from "../components/
 import { Button, ErrorText, Input, Modal, Segmented, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { formatDate, parseDate } from "../lib/dates";
+import { factIcon } from "./facts";
 import { Avatar } from "./nodes";
 import { genderOptions } from "./PersonForm";
 import { relationWord } from "./RelationDialog";
@@ -44,13 +46,23 @@ const fieldLabel: Record<UpdateField, string> = {
   birthDate: "Nascimento",
   deathDate: "Falecimento",
   birthPlace: "Local de nascimento",
-  notes: "Notas",
+  deathPlace: "Local de falecimento",
+  notes: "Outras informações",
 };
 
 /** Frases de arranque que ajudam quem não sabe por onde começar. */
 function starters(p: Person) {
   const dele = p.gender === "female" ? "dela" : p.gender === "male" ? "dele" : "dele/dela";
-  return [`Os pais ${dele} são `, "Casou com ", "Tem filhos: ", `Os irmãos ${dele} são `];
+  return [
+    `Os pais ${dele} são `,
+    "Casou com ",
+    "Tem filhos: ",
+    `Os irmãos ${dele} são `,
+    `Nasceu em `,
+    "Trabalhou como ",
+    "Viveu em ",
+    "Uma história engraçada: ",
+  ];
 }
 
 export function DescribeDialog({
@@ -73,7 +85,8 @@ export function DescribeDialog({
   const [people, setPeople] = useState<EditablePerson[]>([]);
   const [relOn, setRelOn] = useState<boolean[]>([]);
   const [updOn, setUpdOn] = useState<boolean[]>([]);
-  const [result, setResult] = useState<{ created: number; linked: number; updated: number } | null>(null);
+  const [factOn, setFactOn] = useState<boolean[]>([]);
+  const [result, setResult] = useState<{ created: number; linked: number; updated: number; facts: number } | null>(null);
   const [shown, setShown] = useState<string[]>([]);
 
   const byId = useMemo(() => new Map(graph.persons.map((p) => [p.id, p])), [graph.persons]);
@@ -87,6 +100,7 @@ export function DescribeDialog({
       setPeople(p.newPeople.map((n) => ({ ...n, birthText: formatDate(n.birthDate), mergeInto: null })));
       setRelOn(p.relations.map(() => true));
       setUpdOn(p.updates.map(() => true));
+      setFactOn(p.facts.map(() => true));
       setStep("review");
     },
     onError: () => setStep("write"),
@@ -97,8 +111,9 @@ export function DescribeDialog({
       const keepRefs = new Set(people.map((p) => p.ref));
       return api.applyPlan(graph.tree.id, {
         personId: person.id,
+        descriptionId: plan!.descriptionId,
         text: sent,
-        newPeople: people.map(({ ref, firstName, lastName, gender, birthText, deathDate, birthPlace, mergeInto }) => ({
+        newPeople: people.map(({ ref, firstName, lastName, gender, birthText, deathDate, birthPlace, deathPlace, notes, mergeInto }) => ({
           ref,
           firstName: firstName.trim(),
           lastName: lastName?.trim() || null,
@@ -106,10 +121,13 @@ export function DescribeDialog({
           birthDate: parseDate(birthText) || null,
           deathDate,
           birthPlace,
+          deathPlace,
+          notes,
           mergeInto,
         })),
         relations: plan!.relations.filter((r, i) => relOn[i] && [r.who, r.of].every((x) => !isNewRef(x) || keepRefs.has(x))),
         updates: plan!.updates.filter((_, i) => updOn[i]),
+        facts: plan!.facts.filter((f, i) => factOn[i] && (!isNewRef(f.who) || keepRefs.has(f.who))),
       });
     },
     onSuccess: (r) => {
@@ -146,7 +164,8 @@ export function DescribeDialog({
     return [...map.values()];
   }, [plan]);
 
-  const selectedCount = relOn.filter(Boolean).length + updOn.filter(Boolean).length + people.filter((p) => !p.mergeInto).length;
+  const selectedCount =
+    relOn.filter(Boolean).length + updOn.filter(Boolean).length + factOn.filter(Boolean).length + people.filter((p) => !p.mergeInto).length;
   const p1 = person.firstName;
 
   return (
@@ -170,7 +189,8 @@ export function DescribeDialog({
           <div className="flex items-center gap-3">
             <Avatar person={person} size={44} />
             <p className="text-sm text-muted">
-              Conte, por palavras suas, quem é a família de <strong className="text-ink">{fullName(person)}</strong>. Escreva{" "}
+              Conte, por palavras suas, quem é a família de <strong className="text-ink">{fullName(person)}</strong> e como foi a vida
+              de cada um. Escreva{" "}
               <strong className="text-ink">@</strong> para escolher alguém que já está na árvore.
             </p>
           </div>
@@ -180,7 +200,7 @@ export function DescribeDialog({
             mentions={mentions}
             onMentionsChange={setMentions}
             persons={graph.persons}
-            placeholder={`Ex.: Os pais ${person.gender === "female" ? "dela" : "dele"} são o Abdul e a Jamila. Casou com a Sara e têm dois filhos, o Ali e a Fátima.`}
+            placeholder={`Ex.: Os pais ${person.gender === "female" ? "dela" : "dele"} são o Abdul e a Jamila. Nasceu na Beira, foi professor e adorava futebol. Casou com a Sara e têm dois filhos, o Ali e a Fátima.`}
           />
           {!text && (
             <div className="flex flex-wrap gap-2">
@@ -259,6 +279,20 @@ export function DescribeDialog({
             </Section>
           )}
 
+          {plan.facts.length > 0 && (
+            <Section title="Sobre as pessoas">
+              {plan.facts.map((f, i) => (
+                <CheckRow key={i} on={factOn[i]} onToggle={() => setFactOn((s) => s.map((v, j) => (j === i ? !v : v)))} icon={factIcon[f.kind]}>
+                  <span className="block text-xs text-muted">
+                    {info(f.who).name} · {FACT_LABELS[f.kind]}
+                  </span>
+                  {f.text}
+                  {(f.period || f.place) && <span className="text-muted"> ({[f.period, f.place].filter(Boolean).join(", ")})</span>}
+                </CheckRow>
+              ))}
+            </Section>
+          )}
+
           {plan.doubts.length > 0 && (
             <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 space-y-1.5">
               <p className="flex items-center gap-1.5 text-sm font-medium text-amber-900">
@@ -273,7 +307,7 @@ export function DescribeDialog({
             </div>
           )}
 
-          {!plan.relations.length && !plan.newPeople.length && !plan.updates.length && (
+          {!plan.relations.length && !plan.newPeople.length && !plan.updates.length && !plan.facts.length && (
             <p className="text-sm text-muted">Não encontrei relações para criar. Experimente escrever de outra forma.</p>
           )}
 
@@ -304,6 +338,7 @@ export function DescribeDialog({
               result.created && `${result.created} ${result.created === 1 ? "pessoa nova" : "pessoas novas"}`,
               result.linked && `${result.linked} ${result.linked === 1 ? "ligação" : "ligações"}`,
               result.updated && `${result.updated} ${result.updated === 1 ? "dado atualizado" : "dados atualizados"}`,
+              result.facts && `${result.facts} ${result.facts === 1 ? "facto" : "factos"}`,
             ]
               .filter(Boolean)
               .join(" · ") || "Nada mudou — já estava tudo na árvore."}
