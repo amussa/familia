@@ -17,7 +17,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { LinkDialog, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
-import { layoutTree, PERSON_H, PERSON_W, type LayoutMode } from "./layout";
+import { FORMATS, type Format } from "./format";
+import { layoutTree, PERSON_H, PERSON_W } from "./layout";
 import { nodeTypes, TreeActionsContext, type TreeActions } from "./nodes";
 import { PersonForm, toFormValues } from "./PersonForm";
 import { PersonPanel } from "./PersonPanel";
@@ -26,15 +27,15 @@ import { edgeTypes } from "./edges";
 import { DescribeDialog } from "./DescribeDialog";
 import { useIsMobile } from "../lib/useIsMobile";
 
-export function TreeEditor({ graph }: { graph: TreeGraph }) {
+export function TreeEditor({ graph, format }: { graph: TreeGraph; format: Format }) {
   return (
     <ReactFlowProvider>
-      <Editor graph={graph} />
+      <Editor graph={graph} format={format} />
     </ReactFlowProvider>
   );
 }
 
-function Editor({ graph }: { graph: TreeGraph }) {
+function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
   const rf = useReactFlow();
   const canEdit = graph.tree.role !== "viewer";
   const [nodes, setNodes] = useState<Node[]>([]);
@@ -44,7 +45,6 @@ function Editor({ graph }: { graph: TreeGraph }) {
   const [linkReq, setLinkReq] = useState<{ from: string; to: string } | null>(null);
   const [animate, setAnimate] = useState(false);
   const [showNewPerson, setShowNewPerson] = useState(false);
-  const [format, setFormat] = useFormat();
   const [describeFor, setDescribeFor] = useState<string | null>(null);
   const describe = canEdit && graph.aiEnabled ? (id: string) => () => setDescribeFor(id) : () => undefined;
   const isMobile = useIsMobile();
@@ -53,6 +53,7 @@ function Editor({ graph }: { graph: TreeGraph }) {
   const focusNext = useRef<string | "fit" | null>("fit");
   // ao mudar de formato: pessoa de referência e onde estava no ecrã, para a vista não "saltar"
   const keepInView = useRef<{ id: string; sx: number; sy: number } | null>(null);
+  const prevFormat = useRef(format);
 
   const focusPerson = useCallback(
     (id: string, zoom?: number) => {
@@ -69,6 +70,19 @@ function Editor({ graph }: { graph: TreeGraph }) {
   // reorganiza a árvore sempre que os dados mudam
   useEffect(() => {
     let cancelled = false;
+    // mudou o formato: guarda a pessoa de referência (a selecionada ou a mais perto do centro do ecrã)
+    // e onde está no ecrã, antes de os cartões mudarem de sítio
+    if (prevFormat.current !== format && nodes.length) {
+      const pane = document.querySelector(".react-flow")?.getBoundingClientRect();
+      const { x: vx, y: vy, zoom } = rf.getViewport();
+      const center = pane ? { x: (pane.width / 2 - vx) / zoom, y: (pane.height / 2 - vy) / zoom } : { x: 0, y: 0 };
+      const people = nodes.filter((n) => n.type === "person");
+      const d = (m: Node) => Math.hypot(m.position.x + PERSON_W / 2 - center.x, m.position.y + PERSON_H / 2 - center.y);
+      const anchor = people.find((n) => n.id === selectedId) ?? people.reduce<Node | undefined>((b, n) => (!b || d(n) < d(b) ? n : b), undefined);
+      if (anchor)
+        keepInView.current = { id: anchor.id, sx: (anchor.position.x + PERSON_W / 2) * zoom + vx, sy: (anchor.position.y + PERSON_H / 2) * zoom + vy };
+    }
+    prevFormat.current = format;
     layoutTree(graph.persons, graph.unions, FORMATS[format].mode).then((pos) => {
       if (cancelled) return;
       const linked = new Set(graph.unions.flatMap((u) => [u.partnerA, u.partnerB, ...u.children]));
@@ -271,32 +285,6 @@ function Editor({ graph }: { graph: TreeGraph }) {
           </div>
         )}
 
-        {graph.persons.length > 0 && (
-          <FormatPicker
-            value={format}
-            onChange={(f) => {
-              if (f === format) return;
-              // referência: a pessoa selecionada ou a mais perto do centro do ecrã
-              const pane = document.querySelector(".react-flow")?.getBoundingClientRect();
-              const { x: vx, y: vy, zoom } = rf.getViewport();
-              const center = pane ? { x: (pane.width / 2 - vx) / zoom, y: (pane.height / 2 - vy) / zoom } : { x: 0, y: 0 };
-              const people = nodes.filter((n) => n.type === "person");
-              const anchor =
-                people.find((n) => n.id === selectedId) ??
-                people.reduce<Node | undefined>((best, n) => {
-                  const d = (m: Node) => Math.hypot(m.position.x + PERSON_W / 2 - center.x, m.position.y + PERSON_H / 2 - center.y);
-                  return !best || d(n) < d(best) ? n : best;
-                }, undefined);
-              if (anchor)
-                keepInView.current = {
-                  id: anchor.id,
-                  sx: (anchor.position.x + PERSON_W / 2) * zoom + vx,
-                  sy: (anchor.position.y + PERSON_H / 2) * zoom + vy,
-                };
-              setFormat(f);
-            }}
-          />
-        )}
 
         {graph.persons.length > 0 && canEdit && !selected && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
@@ -473,51 +461,5 @@ function NewPersonDialog({ graph, onClose, onCreated }: { graph: TreeGraph; onCl
         }
       />
     </Modal>
-  );
-}
-
-// ---------- Ensaio de formatos de visualização ----------
-
-const FORMATS = {
-  // cada geração numa linha, casais e irmãos lado a lado
-  horizontal: { label: "Horizontal", mode: { couplesVertical: false, leavesVertical: false } },
-  // casais e irmãos sem descendência empilhados: árvore mais estreita
-  vertical: { label: "Vertical", mode: { couplesVertical: true, leavesVertical: true } },
-} satisfies Record<string, { label: string; mode: LayoutMode }>;
-type Format = keyof typeof FORMATS;
-
-/** Formato escolhido, lembrado neste browser. */
-function useFormat() {
-  const [format, setFormat] = useState<Format>(() => {
-    try {
-      const v = localStorage.getItem("familia:formato");
-      return v && v in FORMATS ? (v as Format) : "horizontal";
-    } catch {
-      return "horizontal";
-    }
-  });
-  const set = (f: Format) => {
-    setFormat(f);
-    try {
-      localStorage.setItem("familia:formato", f);
-    } catch {}
-  };
-  return [format, set] as const;
-}
-
-function FormatPicker({ value, onChange }: { value: Format; onChange: (f: Format) => void }) {
-  return (
-    <div className="absolute top-[68px] left-3 z-10 flex items-center gap-1 rounded-xl border border-line bg-white/95 p-1 shadow-sm text-xs">
-      <span className="px-2 text-muted">Formato</span>
-      {(Object.keys(FORMATS) as Format[]).map((f) => (
-        <button
-          key={f}
-          onClick={() => onChange(f)}
-          className={cx("h-7 px-2.5 rounded-lg cursor-pointer", f === value ? "bg-brand text-white font-medium" : "text-ink hover:bg-paper")}
-        >
-          {FORMATS[f].label}
-        </button>
-      ))}
-    </div>
   );
 }

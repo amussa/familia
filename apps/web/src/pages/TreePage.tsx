@@ -6,6 +6,7 @@ import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../compon
 import { api, whatsappUrl } from "../lib/api";
 import { signOut, useSession } from "../lib/auth";
 import { HistoryList } from "../components/History";
+import { FormatToggle, useFormat } from "../tree/format";
 import { TreeEditor } from "../tree/TreeEditor";
 
 const LAST_TREE = "familia:lastTree";
@@ -25,6 +26,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? readLastTree());
   // diálogo Família aberto num dos separadores
   const [share, setShare] = useState<"members" | "activity" | null>(null);
+  const [format, setFormat] = useFormat();
   const [showRename, setShowRename] = useState(false);
 
   // garante que há uma árvore escolhida (e cria a primeira automaticamente)
@@ -83,13 +85,14 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
           onActivity={() => setShare("activity")}
           onRename={current?.role === "owner" ? () => setShowRename(true) : undefined}
         />
+        {graph.data && graph.data.persons.length > 0 && <FormatToggle value={format} onChange={setFormat} />}
         <div className="flex-1" />
         <UserMenu />
       </header>
 
       <main className="flex-1 min-h-0 relative">
         {graph.data ? (
-          <TreeEditor key={graph.data.tree.id} graph={graph.data} />
+          <TreeEditor key={graph.data.tree.id} graph={graph.data} format={format} />
         ) : (
           <div className="h-full grid place-items-center text-muted text-sm">
             {graph.error || trees.error ? <ErrorText error={graph.error ?? trees.error} /> : "A carregar a árvore…"}
