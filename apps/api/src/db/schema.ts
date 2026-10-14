@@ -1,4 +1,4 @@
-import { boolean, index, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 const id = () => text("id").primaryKey().$defaultFn(() => crypto.randomUUID());
 const timestamps = {
@@ -149,6 +149,8 @@ export const unionChildren = pgTable(
     childId: text("child_id")
       .notNull()
       .references(() => persons.id, { onDelete: "cascade" }),
+    /** ordem entre irmãos: a ordem em que foram citados/acrescentados; editar nunca a muda */
+    position: integer("position").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.unionId, t.childId] }), uniqueIndex("union_children_child_uq").on(t.childId)],
 );

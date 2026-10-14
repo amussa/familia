@@ -117,6 +117,7 @@ Extrai tudo o que o texto diz sobre cada pessoa (a pessoa em foco e qualquer out
 Nunca inventes datas, locais ou factos que o texto não diga.
 
 ## Regras
+- Ordem: lista newPeople e relations pela ordem em que as pessoas aparecem no texto. A ordem dos irmãos na árvore é a ordem em que os filhos são citados (ex.: "Filhos: Zuleika, Firosa, Salma" → Zuleika primeiro), por isso nunca a alteres.
 - Não repitas relações que já existem na árvore.
 - Nunca crias contradições (ninguém é antepassado de si próprio; um casal não é também pai/filho).
 - Se o texto não tiver nada sobre família nem sobre as pessoas, devolve listas vazias e explica em doubts.

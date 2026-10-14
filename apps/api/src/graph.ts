@@ -16,7 +16,7 @@ function toPerson(row: typeof persons.$inferSelect): Person {
 }
 
 export async function loadGraph(db: Executor, treeId: string) {
-  // ordem fixa (por criação; irmãos do mais velho para o mais novo) para o desenho não se baralhar
+  // ordem fixa (por criação; irmãos pela posição guardada) para o desenho não se baralhar
   const [personRows, unionRows, childRows] = await Promise.all([
     db.select().from(persons).where(eq(persons.treeId, treeId)).orderBy(asc(persons.createdAt), asc(persons.id)),
     db.select().from(unions).where(eq(unions.treeId, treeId)).orderBy(asc(unions.createdAt), asc(unions.id)),
@@ -26,7 +26,7 @@ export async function loadGraph(db: Executor, treeId: string) {
       .innerJoin(unions, eq(unions.id, unionChildren.unionId))
       .innerJoin(persons, eq(persons.id, unionChildren.childId))
       .where(eq(unions.treeId, treeId))
-      .orderBy(sql`${persons.birthDate} asc nulls last`, asc(persons.createdAt)),
+      .orderBy(asc(unionChildren.position), asc(persons.createdAt), asc(persons.id)),
   ]);
   const byUnion = new Map<string, string[]>();
   for (const c of childRows) byUnion.set(c.unionId, [...(byUnion.get(c.unionId) ?? []), c.childId]);
@@ -86,7 +86,12 @@ async function createUnion(tx: Tx, treeId: string, partnerA: string | null, part
 }
 
 async function addChild(tx: Tx, unionId: string, childId: string) {
-  await tx.insert(unionChildren).values({ unionId, childId });
+  // o novo irmão fica no fim da lista (a ordem dos irmãos nunca muda depois)
+  const [{ next }] = await tx
+    .select({ next: sql<number>`coalesce(max(${unionChildren.position}) + 1, 0)` })
+    .from(unionChildren)
+    .where(eq(unionChildren.unionId, unionId));
+  await tx.insert(unionChildren).values({ unionId, childId, position: next });
 }
 
 /**
@@ -306,7 +311,7 @@ async function mergeDuplicateUnions(tx: Executor, treeId: string) {
     for (const d of dups) {
       for (const c of d.children) {
         await tx.delete(unionChildren).where(and(eq(unionChildren.unionId, d.id), eq(unionChildren.childId, c)));
-        if (!keep.children.includes(c)) await tx.insert(unionChildren).values({ unionId: keep.id, childId: c });
+        if (!keep.children.includes(c)) await addChild(tx as Tx, keep.id, c);
       }
       await tx.delete(unions).where(eq(unions.id, d.id));
     }
