@@ -79,24 +79,11 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
           trees={trees.data ?? []}
           current={current}
           onPick={setTreeId}
+          onMembers={() => setShare("members")}
           onActivity={() => setShare("activity")}
           onRename={current?.role === "owner" ? () => setShowRename(true) : undefined}
         />
         <div className="flex-1" />
-        {current && (
-          <Button variant="secondary" className="relative h-9 px-3" onClick={() => setShare("members")}>
-            <Users size={16} />
-            <span className="hidden sm:inline">Família</span>
-            {!!current.pendingResets && (
-              <span
-                className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-[11px] font-semibold grid place-items-center"
-                title="Pedidos de senha nova"
-              >
-                {current.pendingResets}
-              </span>
-            )}
-          </Button>
-        )}
         <UserMenu />
       </header>
 
@@ -128,24 +115,29 @@ function TreeSwitcher({
   trees,
   current,
   onPick,
+  onMembers,
   onActivity,
   onRename,
 }: {
   trees: TreeSummary[];
   current?: TreeSummary;
   onPick: (id: string) => void;
+  onMembers: () => void;
   onActivity: () => void;
   onRename?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const pending = current?.pendingResets ?? 0;
+  const item = "w-full flex items-center gap-2 px-3 py-2.5 rounded-xl hover:bg-paper text-sm cursor-pointer";
   return (
     <div className="relative min-w-0">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1 h-9 px-2 rounded-xl hover:bg-black/5 font-semibold min-w-0 cursor-pointer"
+        className="relative flex items-center gap-1 h-9 px-2 rounded-xl hover:bg-black/5 font-semibold min-w-0 cursor-pointer"
       >
         <span className="truncate">{current?.name ?? "…"}</span>
         <ChevronDown size={16} className="shrink-0 text-muted" />
+        {pending > 0 && <PendingBadge count={pending} className="absolute -top-1 -right-2" />}
       </button>
       {open && (
         <>
@@ -168,10 +160,20 @@ function TreeSwitcher({
             {trees.length > 1 && <div className="h-px bg-line my-1" />}
             <button
               onClick={() => {
+                onMembers();
+                setOpen(false);
+              }}
+              className={item}
+            >
+              <Users size={15} /> <span className="flex-1 text-left">Membros e convites</span>
+              {pending > 0 && <PendingBadge count={pending} />}
+            </button>
+            <button
+              onClick={() => {
                 onActivity();
                 setOpen(false);
               }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-paper text-sm cursor-pointer"
+              className={item}
             >
               <History size={15} /> Actividade
             </button>
@@ -181,7 +183,7 @@ function TreeSwitcher({
                   onRename();
                   setOpen(false);
                 }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-paper text-sm cursor-pointer"
+                className={item}
               >
                 <Pencil size={15} /> Mudar nome
               </button>
@@ -190,6 +192,18 @@ function TreeSwitcher({
         </>
       )}
     </div>
+  );
+}
+
+/** Número laranja: pedidos de senha nova por tratar (só o dono vê). */
+function PendingBadge({ count, className }: { count: number; className?: string }) {
+  return (
+    <span
+      className={cx("min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-[11px] font-semibold grid place-items-center", className)}
+      title="Pedidos de senha nova"
+    >
+      {count}
+    </span>
   );
 }
 
