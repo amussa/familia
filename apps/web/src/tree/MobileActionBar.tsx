@@ -55,9 +55,10 @@ export function MobileActionBar({
           <Sparkles size={20} /> Descrever a família de {person.firstName}
         </button>
       )}
-      {canEdit && (
+      {/* botões manuais só quando a descrição por IA não está disponível (continuam em "Ver detalhes") */}
+      {canEdit && !onDescribe && (
         <>
-          <p className="text-xs font-medium text-muted mt-3 mb-2">{onDescribe ? "Ou adicionar um a um" : "Adicionar familiar"}</p>
+          <p className="text-xs font-medium text-muted mt-3 mb-2">Adicionar familiar</p>
           <div className="grid grid-cols-2 gap-2">
             {actions.map((a) => (
               <button

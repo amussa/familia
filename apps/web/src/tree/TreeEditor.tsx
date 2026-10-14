@@ -130,11 +130,12 @@ function Editor({ graph }: { graph: TreeGraph }) {
   const actions = useMemo<TreeActions>(
     () => ({
       canEdit,
-      inlineAdd: canEdit && !isMobile,
+      // com IA, o painel mostra "Descrever a família"; os + à volta do cartão ficam só sem IA
+      inlineAdd: canEdit && !isMobile && !graph.aiEnabled,
       rootId: graph.tree.rootPersonId,
       onAdd: (personId, relation) => setAddReq({ personId, relation }),
     }),
-    [canEdit, isMobile, graph.tree.rootPersonId],
+    [canEdit, isMobile, graph.aiEnabled, graph.tree.rootPersonId],
   );
 
   const onConnect = useCallback(
