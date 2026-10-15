@@ -18,6 +18,7 @@ const partialDate = z
 export const personInput = z.object({
   firstName: z.string().trim().min(1, "Nome obrigatório").max(100),
   lastName: z.string().trim().max(100).nullable().optional(),
+  nickname: z.string().trim().max(60).nullable().optional(),
   gender: z.enum(GENDERS).default("unknown"),
   birthDate: partialDate,
   deathDate: partialDate,
@@ -61,6 +62,8 @@ export interface Person {
   treeId: string;
   firstName: string;
   lastName: string | null;
+  /** alcunha: como é conhecido(a) na família */
+  nickname: string | null;
   gender: Gender;
   birthDate: string | null;
   deathDate: string | null;
@@ -130,6 +133,11 @@ export interface Member {
 
 export function fullName(p: { firstName: string; lastName?: string | null }) {
   return [p.firstName, p.lastName].filter(Boolean).join(" ");
+}
+
+/** Nome com a alcunha entre aspas: Hassamo “Zinho” Jussab. */
+export function nameWithNickname(p: { firstName: string; lastName?: string | null; nickname?: string | null }) {
+  return [p.firstName, p.nickname && `“${p.nickname}”`, p.lastName].filter(Boolean).join(" ");
 }
 
 export function lifeSpan(p: Pick<Person, "birthDate" | "deathDate">) {
@@ -205,13 +213,14 @@ export const describeInput = z.object({
   text: z.string().trim().min(3, "Escreva um pouco mais").max(DESCRIBE_MAX, "Texto demasiado longo"),
 });
 
-export const UPDATE_FIELDS = ["firstName", "lastName", "gender", "birthDate", "deathDate", "birthPlace", "deathPlace", "notes"] as const;
+export const UPDATE_FIELDS = ["firstName", "lastName", "nickname", "gender", "birthDate", "deathDate", "birthPlace", "deathPlace", "notes"] as const;
 export type UpdateField = (typeof UPDATE_FIELDS)[number];
 
 export interface PlanNewPerson {
   ref: PlanRef; // "new:N1"
   firstName: string;
   lastName: string | null;
+  nickname: string | null;
   gender: Gender;
   birthDate: string | null;
   deathDate: string | null;
@@ -271,6 +280,7 @@ export const applyPlanInput = z.object({
         ref: z.string().regex(/^new:N\d+$/),
         firstName: z.string().trim().min(1).max(100),
         lastName: z.string().trim().max(100).nullable(),
+        nickname: z.string().trim().max(60).nullable().optional(),
         gender: z.enum(GENDERS),
         birthDate: partialDateOrNull,
         deathDate: partialDateOrNull,

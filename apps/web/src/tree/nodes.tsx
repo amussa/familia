@@ -1,7 +1,7 @@
-import { fullName, lifeSpan, type Person, type Relation } from "@familia/shared";
+import { lifeSpan, nameWithNickname, type Person, type Relation } from "@familia/shared";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { Plus, Star } from "lucide-react";
-import { createContext, memo, useContext } from "react";
+import { createContext, memo, useContext, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../components/ui";
 import { photoUrl } from "../lib/api";
 import { PERSON_H, PERSON_W, UNION_SIZE } from "./layout";
@@ -67,6 +67,16 @@ export const PersonNode = memo(function PersonNode({ data, selected }: NodeProps
   const { inlineAdd, rootId, onAdd } = useContext(TreeActionsContext);
   const p = data.person;
   const g = genderStyle[p.gender];
+  // alcunha ao lado do nome; se não couber, desce para a linha das datas em vez de ficar cortada
+  const nameRef = useRef<HTMLDivElement>(null);
+  const [nickBelow, setNickBelow] = useState(false);
+  useLayoutEffect(() => setNickBelow(false), [p.firstName, p.nickname]);
+  useLayoutEffect(() => {
+    const el = nameRef.current;
+    if (el && p.nickname && !nickBelow && el.scrollWidth > el.clientWidth) setNickBelow(true);
+  });
+  const nick = p.nickname && `“${p.nickname}”`;
+  const isRoot = rootId === p.id;
 
   return (
     <div className="relative" style={{ width: PERSON_W, height: PERSON_H }}>
@@ -80,17 +90,19 @@ export const PersonNode = memo(function PersonNode({ data, selected }: NodeProps
       >
         <div className={cx("absolute left-0 top-0 bottom-0 w-1", g.bar)} />
         <Avatar person={p} />
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold text-[15px] leading-tight truncate" title={fullName(p)}>
+        <div className={cx("min-w-0 flex-1", isRoot && "pr-2.5")} title={nameWithNickname(p)}>
+          <div ref={nameRef} className="font-semibold text-[15px] leading-tight truncate">
             {p.firstName}
+            {nick && !nickBelow && <span className="font-normal text-ink/70"> {nick}</span>}
           </div>
           {p.lastName && <div className="text-sm leading-tight truncate text-ink/80">{p.lastName}</div>}
           <div className="text-xs text-muted mt-0.5 truncate">
+            {nick && nickBelow && <span className="text-ink/70">{nick}{lifeSpan(p) && " · "}</span>}
             {p.deathDate && "† "}
             {lifeSpan(p)}
           </div>
         </div>
-        {rootId === p.id && <Star size={14} className="absolute top-2 right-2 text-amber-500 fill-amber-400" aria-label="Pessoa principal" />}
+        {isRoot && <Star size={14} className="absolute top-2 right-2 text-amber-500 fill-amber-400" aria-label="Pessoa principal" />}
       </div>
       <Handle type="source" id="b" position={Position.Bottom} isConnectable={false} />
       {data.isolated && (

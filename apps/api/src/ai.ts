@@ -45,6 +45,7 @@ const AiPlan = z.object({
       ref: z.string().describe('"N1", "N2", …'),
       firstName: z.string(),
       lastName: z.string().nullable(),
+      nickname: z.string().nullable().describe("Alcunha ou nome por que é conhecido(a) na família, sem aspas"),
       gender: z.enum(GENDERS),
       birthDate: z.string().nullable().describe("AAAA, AAAA-MM ou AAAA-MM-DD"),
       deathDate: z.string().nullable().describe("AAAA, AAAA-MM ou AAAA-MM-DD"),
@@ -97,7 +98,7 @@ Relações compostas (avô/avó, neto/a, tio/a, sobrinho/a, primo/a, cunhado/a, 
 - A lista de pessoas da árvore vem com códigos P1, P2, …, os seus dados e as relações que já têm.
 - Menções no formato @[Nome](P7) referem-se com certeza a essa pessoa.
 - Menções @Nome sem código são pessoas novas, escolhidas explicitamente pelo utilizador.
-- Nomes sem @: usa uma pessoa existente só se for claramente a mesma (mesmo nome, e coerente com idades e relações). Na dúvida, cria uma pessoa nova e indica em possibleMatch o P… parecido.
+- Nomes sem @: usa uma pessoa existente só se for claramente a mesma (mesmo nome ou mesma alcunha, e coerente com idades e relações). Na dúvida, cria uma pessoa nova e indica em possibleMatch o P… parecido.
 - Pronomes e expressões como "ele", "ela", "os pais dele", "a esposa" referem-se à pessoa em foco, salvo se o texto disser outra coisa.
 - "eu", "meu", "minha" referem-se a quem está a escrever (indicado no pedido). Se essa pessoa não estiver clara na árvore, pergunta em doubts.
 - Pessoas novas: códigos N1, N2, … Separa nome próprio e apelido como é costume em Moçambique (o último nome é normalmente o apelido; nomes compostos como "Abdul Gani" ficam no nome próprio). Não repitas a mesma pessoa nova duas vezes.
@@ -105,7 +106,7 @@ Relações compostas (avô/avó, neto/a, tio/a, sobrinho/a, primo/a, cunhado/a, 
 
 ## A vida das pessoas — onde vai cada informação
 Extrai tudo o que o texto diz sobre cada pessoa (a pessoa em foco e qualquer outra mencionada) e põe cada informação no sítio mais específico:
-1. Campos da pessoa: birthDate, deathDate (AAAA, AAAA-MM ou AAAA-MM-DD), birthPlace (onde nasceu), deathPlace (onde morreu/faleceu). Para pessoas novas preenche-os em newPeople; para pessoas que já existem usa updates — só se o texto o diz claramente e é diferente do que já está registado.
+1. Campos da pessoa: nickname (alcunha, ou nome por que é conhecido/a na família: "o Zinho", "conhecida por Najú", "chamavam-lhe Chiquito"; só o nome, sem aspas), birthDate, deathDate (AAAA, AAAA-MM ou AAAA-MM-DD), birthPlace (onde nasceu), deathPlace (onde morreu/faleceu). Para pessoas novas preenche-os em newPeople; para pessoas que já existem usa updates — só se o texto o diz claramente e é diferente do que já está registado.
 2. facts, um por informação, com o tipo:
    - occupation: profissão, trabalho, ofício, cargo ("era professor primário", "teve uma machamba", "trabalhou nos Caminhos de Ferro")
    - residence: onde viveu ou vive ("viveu na Beira de 1970 a 1985", "mudou-se para Maputo")
@@ -113,7 +114,7 @@ Extrai tudo o que o texto diz sobre cada pessoa (a pessoa em foco e qualquer out
    - religion: religião, igreja, mesquita, fé
    - story: histórias, episódios, curiosidades, factos engraçados, traços de personalidade, gostos ("ganhava sempre ao xadrez", "fazia a melhor matapa da família")
    Em cada facto: text numa frase curta e natural, period (quando, tal como foi dito, ou null) e place (onde, ou null). Não repitas factos que a pessoa já tem registados.
-3. Campo genérico (notes): tudo o resto que não cabe em nenhum dos anteriores (ex.: alcunhas, línguas que falava, causa de morte, outros detalhes). Para pessoas novas vai em newPeople.notes; para pessoas existentes vai em updates com field "notes" (é acrescentado ao que já lá está, nunca substitui). Nunca percas informação: se não sabes onde pôr algo, vai para notes.
+3. Campo genérico (notes): tudo o resto que não cabe em nenhum dos anteriores (ex.: línguas que falava, causa de morte, outros detalhes). Para pessoas novas vai em newPeople.notes; para pessoas existentes vai em updates com field "notes" (é acrescentado ao que já lá está, nunca substitui). Nunca percas informação: se não sabes onde pôr algo, vai para notes.
 Nunca inventes datas, locais ou factos que o texto não diga.
 
 ## Regras
@@ -137,6 +138,7 @@ function treeContext(graph: Pick<TreeGraph, "persons" | "unions">, facts: Person
     const partners = own.map((u) => (u.partnerA === p.id ? u.partnerB : u.partnerA)).filter(Boolean).map(name);
     const children = own.flatMap((u) => u.children).map(name);
     const data = [
+      p.nickname && `alcunha «${p.nickname}»`,
       GENDER_PT[p.gender],
       p.birthDate && `nasceu ${p.birthDate}`,
       p.birthPlace && `em ${p.birthPlace}`,
@@ -195,6 +197,8 @@ export async function interpret(
   const newRefs = new Map<string, string>();
   const dateOk = (d: string | null) => (d && /^\d{4}(-\d{2}(-\d{2})?)?$/.test(d) ? d : null);
   const clean = (v: string | null) => v?.trim() || null;
+  // a IA às vezes devolve a alcunha entre aspas
+  const nick = (v: string | null) => clean(v?.replace(/^\s*["“«']+|["”»']+\s*$/g, "") ?? null);
   const newPeople = plan.newPeople
     .filter((n) => /^N\d+$/.test(n.ref) && n.firstName.trim() && !newRefs.has(n.ref))
     .map((n) => {
@@ -203,6 +207,7 @@ export async function interpret(
         ref: `new:${n.ref}`,
         firstName: n.firstName.trim(),
         lastName: clean(n.lastName),
+        nickname: nick(n.nickname),
         gender: n.gender,
         birthDate: dateOk(n.birthDate),
         deathDate: dateOk(n.deathDate),
@@ -222,7 +227,7 @@ export async function interpret(
     relations.push({ who, is: r.is, of });
   }
   const updates = plan.updates
-    .map((u) => ({ personId: byCode.get(u.who), field: u.field, value: u.value }))
+    .map((u) => ({ personId: byCode.get(u.who), field: u.field, value: u.field === "nickname" ? nick(u.value) : u.value }))
     .filter((u): u is DescribePlan["updates"][number] => !!u.personId)
     .filter((u) => (u.field === "birthDate" || u.field === "deathDate" ? u.value === null || !!dateOk(u.value) : true))
     .filter((u) => (u.field === "gender" ? (GENDERS as readonly (string | null)[]).includes(u.value) : true));

@@ -7,6 +7,7 @@ import { formatDate, parseDate } from "../lib/dates";
 export interface PersonFormValues {
   firstName: string;
   lastName: string;
+  nickname: string;
   gender: Gender;
   birthDate: string;
   deathDate: string;
@@ -19,6 +20,7 @@ export function toFormValues(p?: Partial<PersonInput> | null): PersonFormValues 
   return {
     firstName: p?.firstName ?? "",
     lastName: p?.lastName ?? "",
+    nickname: p?.nickname ?? "",
     gender: p?.gender ?? "unknown",
     birthDate: formatDate(p?.birthDate),
     deathDate: formatDate(p?.deathDate),
@@ -44,6 +46,7 @@ export function toInput(v: PersonFormValues): PersonInput {
   return {
     firstName: v.firstName.trim(),
     lastName: v.lastName.trim() || null,
+    nickname: v.nickname.trim().replace(/^["“«']+|["”»']+$/g, "") || null,
     gender: v.gender,
     birthDate,
     deathDate,
@@ -94,6 +97,11 @@ export function PersonForm({
           <Input value={v.lastName} onChange={(e) => set("lastName")(e.target.value)} placeholder="ex.: Machava" />
         </Field>
       </div>
+      {!compact && (
+        <Field label="Alcunha" hint="Como é conhecido/a na família. Aparece no cartão.">
+          <Input value={v.nickname} onChange={(e) => set("nickname")(e.target.value)} placeholder="opcional, ex.: Zinho" />
+        </Field>
+      )}
       <Segmented value={v.gender} onChange={set("gender")} options={genderOptions} />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Nascimento">
@@ -119,7 +127,7 @@ export function PersonForm({
               onChange={(e) => set("notes")(e.target.value)}
               rows={4}
               className="w-full rounded-xl border border-line bg-card px-3 py-2 text-base sm:text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 resize-y"
-              placeholder="Tudo o resto: alcunhas, línguas que falava, curiosidades…"
+              placeholder="Tudo o resto: línguas que falava, curiosidades…"
             />
           </Field>
         </>

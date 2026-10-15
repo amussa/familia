@@ -1,4 +1,4 @@
-import { fullName, lifeSpan, shortName, type Person, type Relation, type TreeGraph } from "@familia/shared";
+import { fullName, lifeSpan, nameWithNickname, shortName, type Person, type Relation, type TreeGraph } from "@familia/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Camera, ChevronDown, History, MapPin, MoreHorizontal, Pencil, Plus, Sparkles, Star, StarOff, Trash2, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -92,7 +92,7 @@ export function PersonPanel({
           </div>
           {photo.isPending && <span className="text-xs text-muted">A carregar foto…</span>}
           <div>
-            <h2 className="text-xl font-semibold leading-tight">{fullName(person)}</h2>
+            <h2 className="text-xl font-semibold leading-tight">{nameWithNickname(person)}</h2>
             <p className="text-sm text-muted">{lifeSpan(person)}</p>
             {created && (
               <p className="text-xs text-muted/90 mt-1">
@@ -290,7 +290,7 @@ function Group({
               <button onClick={() => onSelect(p.id)} className="flex-1 flex items-center gap-3 px-2 py-1.5 rounded-xl hover:bg-paper text-left cursor-pointer min-w-0">
                 <Avatar person={p} size={32} />
                 <span className="min-w-0">
-                  <span className="block text-sm truncate">{fullName(p)}</span>
+                  <span className="block text-sm truncate">{nameWithNickname(p)}</span>
                   <span className="block text-xs text-muted">{lifeSpan(p)}</span>
                 </span>
               </button>

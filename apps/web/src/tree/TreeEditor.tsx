@@ -1,4 +1,4 @@
-import { fullName, type Relation, type TreeGraph } from "@familia/shared";
+import { fullName, nameWithNickname, type Relation, type TreeGraph } from "@familia/shared";
 import {
   Background,
   BackgroundVariant,
@@ -385,7 +385,7 @@ function SearchBox({ graph, onPick, onLocateRoot }: { graph: TreeGraph; onPick: 
                     setOpen(false);
                   }}
                 >
-                  {fullName(p)}
+                  {nameWithNickname(p)}
                 </button>
               </li>
             ))}

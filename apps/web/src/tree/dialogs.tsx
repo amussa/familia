@@ -1,4 +1,4 @@
-import { fullName, lifeSpan, type Gender, type Person, type Relation, type TreeGraph } from "@familia/shared";
+import { fullName, lifeSpan, nameWithNickname, type Gender, type Person, type Relation, type TreeGraph } from "@familia/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -142,7 +142,7 @@ export function PersonPicker({ persons, onPick }: { persons: Person[]; onPick: (
             >
               <Avatar person={p} size={36} />
               <span className="min-w-0">
-                <span className="block text-sm font-medium truncate">{fullName(p)}</span>
+                <span className="block text-sm font-medium truncate">{nameWithNickname(p)}</span>
                 <span className="block text-xs text-muted">{lifeSpan(p)}</span>
               </span>
             </button>
@@ -158,6 +158,6 @@ const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCa
 
 export function searchPersons(persons: Person[], q: string) {
   const terms = norm(q).split(/\s+/).filter(Boolean);
-  const list = terms.length ? persons.filter((p) => terms.every((t) => norm(fullName(p)).includes(t))) : persons;
+  const list = terms.length ? persons.filter((p) => terms.every((t) => norm(nameWithNickname(p)).includes(t))) : persons;
   return [...list].sort((a, b) => fullName(a).localeCompare(fullName(b)));
 }

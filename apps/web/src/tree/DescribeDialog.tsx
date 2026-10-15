@@ -1,6 +1,7 @@
 import {
   FACT_LABELS,
   fullName,
+  nameWithNickname,
   isNewRef,
   shortName,
   type DescribePlan,
@@ -43,6 +44,7 @@ const relationIcon: Record<Relation, ReactNode> = {
 const fieldLabel: Record<UpdateField, string> = {
   firstName: "Nome",
   lastName: "Apelido",
+  nickname: "Alcunha",
   gender: "Género",
   birthDate: "Nascimento",
   deathDate: "Falecimento",
@@ -114,10 +116,11 @@ export function DescribeDialog({
         personId: person.id,
         descriptionId: plan!.descriptionId,
         text: sent,
-        newPeople: people.map(({ ref, firstName, lastName, gender, birthText, deathDate, birthPlace, deathPlace, notes, mergeInto }) => ({
+        newPeople: people.map(({ ref, firstName, lastName, nickname, gender, birthText, deathDate, birthPlace, deathPlace, notes, mergeInto }) => ({
           ref,
           firstName: firstName.trim(),
           lastName: lastName?.trim() || null,
+          nickname: nickname?.trim() || null,
           gender,
           birthDate: parseDate(birthText) || null,
           deathDate,
@@ -443,7 +446,7 @@ function NewPersonCard({
           <UserPlus size={17} />
         </span>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold truncate">{[n.firstName, n.lastName].filter(Boolean).join(" ") || "Sem nome"}</p>
+          <p className="text-sm font-semibold truncate">{nameWithNickname(n).trim() || "Sem nome"}</p>
           {details && <p className="text-xs text-muted">{details}</p>}
         </div>
         <button type="button" onClick={() => setEditing((v) => !v)} className="text-sm text-brand font-medium cursor-pointer px-2 py-1">
@@ -468,6 +471,7 @@ function NewPersonCard({
             <Input value={n.firstName} onChange={(e) => onChange({ ...n, firstName: e.target.value })} placeholder="Nome" aria-label="Nome" />
             <Input value={n.lastName ?? ""} onChange={(e) => onChange({ ...n, lastName: e.target.value })} placeholder="Apelido" aria-label="Apelido" />
           </div>
+          <Input value={n.nickname ?? ""} onChange={(e) => onChange({ ...n, nickname: e.target.value })} placeholder="Alcunha (opcional)" aria-label="Alcunha" />
           <Segmented value={n.gender} onChange={(g) => onChange({ ...n, gender: g })} options={genderOptions} />
           <DateInput value={n.birthText} onChange={(v) => onChange({ ...n, birthText: v })} placeholder="Nascimento (opcional)" />
           <label className="block text-xs text-muted">

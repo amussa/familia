@@ -1,4 +1,4 @@
-import { fullName, lifeSpan, type Person } from "@familia/shared";
+import { fullName, lifeSpan, nameWithNickname, type Person } from "@familia/shared";
 import { UserPlus } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { searchPersons } from "../tree/dialogs";
@@ -145,7 +145,7 @@ export function MentionTextarea({
               >
                 <Avatar person={p} size={32} />
                 <span className="min-w-0">
-                  <span className="block text-sm font-medium truncate">{fullName(p)}</span>
+                  <span className="block text-sm font-medium truncate">{nameWithNickname(p)}</span>
                   <span className="block text-xs text-muted">{lifeSpan(p)}</span>
                 </span>
               </button>

@@ -11,6 +11,7 @@ const relationLabel: Record<Relation, string> = {
 const fieldLabel: Record<string, string> = {
   firstName: "Nome",
   lastName: "Apelido",
+  nickname: "Alcunha",
   gender: "Género",
   birthDate: "Nascimento",
   deathDate: "Falecimento",

@@ -36,6 +36,13 @@
       "when": 1791964572745,
       "tag": "0004_sibling_position",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792051795466,
+      "tag": "0005_nickname",
+      "breakpoints": true
     }
   ]
 }

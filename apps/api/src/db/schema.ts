@@ -112,6 +112,8 @@ export const persons = pgTable(
       .references(() => trees.id, { onDelete: "cascade" }),
     firstName: text("first_name").notNull(),
     lastName: text("last_name"),
+    /** alcunha / nome por que é conhecido(a) na família, mostrado no cartão */
+    nickname: text("nickname"),
     gender: genderEnum("gender").notNull().default("unknown"),
     birthDate: text("birth_date"),
     deathDate: text("death_date"),

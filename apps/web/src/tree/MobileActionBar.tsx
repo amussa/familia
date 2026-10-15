@@ -1,4 +1,4 @@
-import { lifeSpan, shortName, type Person, type Relation } from "@familia/shared";
+import { lifeSpan, nameWithNickname, shortName, type Person, type Relation } from "@familia/shared";
 import { ArrowDown, ArrowUp, ChevronRight, Heart, Sparkles, Users, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Avatar } from "./nodes";
@@ -38,9 +38,7 @@ export function MobileActionBar({
         <button onClick={onDetails} className="flex-1 min-w-0 flex items-center gap-3 text-left py-1 cursor-pointer">
           <Avatar person={person} size={44} />
           <span className="min-w-0 flex-1">
-            <span className="block font-semibold truncate">
-              {person.firstName} {person.lastName}
-            </span>
+            <span className="block font-semibold truncate">{nameWithNickname(person)}</span>
             <span className="flex items-center gap-1 text-sm text-brand font-medium">
               {lifeSpan(person) && <span className="text-muted font-normal">{lifeSpan(person)} ·</span>}
               Ver detalhes <ChevronRight size={15} />
