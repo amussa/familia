@@ -1,6 +1,6 @@
 import { fullName, lifeSpan, nameWithNickname, shortName, type Person, type Relation, type TreeGraph } from "@familia/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, ChevronDown, History, MapPin, MoreHorizontal, Pencil, Plus, Sparkles, Star, StarOff, Trash2, X } from "lucide-react";
+import { Camera, ChevronDown, History, MapPin, Minimize2, MoreHorizontal, Pencil, Pin, Plus, Sparkles, Star, StarOff, Trash2, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { HistoryList } from "../components/History";
 import { Button, ErrorText, cx } from "../components/ui";
@@ -18,13 +18,19 @@ export function PersonPanel({
   graph,
   person,
   onClose,
+  pinned,
+  onPin,
   onSelect,
   onAdd,
   onDescribe,
 }: {
   graph: TreeGraph;
   person: Person;
+  /** no desktop: minimizar para o resumo compacto */
   onClose: () => void;
+  /** só no desktop: fixado = clicar numa pessoa abre logo este painel */
+  pinned?: boolean;
+  onPin: (on: boolean) => void;
   onSelect: (id: string) => void;
   onAdd: (relation: Relation) => void;
   onDescribe?: () => void;
@@ -58,10 +64,30 @@ export function PersonPanel({
         inset-x-0 bottom-0 max-h-[88dvh] rounded-t-3xl border-t pb-[env(safe-area-inset-bottom)]
         md:inset-x-auto md:right-3 md:top-3 md:bottom-3 md:w-[380px] md:max-h-none md:rounded-3xl md:border"
     >
-      <div className="flex justify-end p-2 pb-0">
-        <button onClick={onClose} className="p-2 rounded-xl hover:bg-ink/5 cursor-pointer" aria-label="Fechar">
-          <X size={18} />
-        </button>
+      <div className="flex justify-end gap-1 p-2 pb-0">
+        {pinned !== undefined && (
+          <button
+            onClick={() => onPin(!pinned)}
+            className={cx(
+              "p-2 rounded-xl cursor-pointer",
+              pinned ? "text-brand bg-brand-soft" : "text-muted hover:text-ink hover:bg-ink/5",
+            )}
+            aria-pressed={pinned}
+            aria-label="Fixar aberto"
+            title={pinned ? "Fixado: ao clicar numa pessoa abre logo os detalhes. Clique para desafixar." : "Fixar: abrir sempre os detalhes ao clicar numa pessoa"}
+          >
+            <Pin size={17} className={cx(pinned ? "fill-current" : "rotate-45")} />
+          </button>
+        )}
+        {pinned !== undefined ? (
+          <button onClick={onClose} className="p-2 rounded-xl text-muted hover:text-ink hover:bg-ink/5 cursor-pointer" aria-label="Minimizar" title="Minimizar">
+            <Minimize2 size={17} />
+          </button>
+        ) : (
+          <button onClick={onClose} className="p-2 rounded-xl hover:bg-ink/5 cursor-pointer" aria-label="Fechar">
+            <X size={18} />
+          </button>
+        )}
       </div>
 
       <div className="overflow-y-auto px-5 pb-5 space-y-5">

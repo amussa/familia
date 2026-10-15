@@ -47,8 +47,15 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
   const [describeFor, setDescribeFor] = useState<string | null>(null);
   const describe = canEdit && graph.aiEnabled ? (id: string) => () => setDescribeFor(id) : () => undefined;
   const isMobile = useIsMobile();
-  // telemóvel: a barra de ações aparece primeiro; os detalhes abrem a pedido
+  // primeiro o resumo compacto; os detalhes abrem a pedido, ou logo se o painel estiver fixado (desktop)
   const [details, setDetails] = useState(false);
+  const [pinned, setPinned] = useState(readPinned);
+  const pin = (on: boolean) => {
+    setPinned(on);
+    try {
+      localStorage.setItem(PIN_KEY, on ? "1" : "0");
+    } catch {}
+  };
   const focusNext = useRef<string | "fit" | null>("fit");
   // ao mudar de formato: pessoa de referência e onde estava no ecrã, para a vista não "saltar"
   const keepInView = useRef<{ id: string; sx: number; sy: number } | null>(null);
@@ -213,7 +220,7 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
   };
   const tapNode = (id: string) => {
     setSelectedId(id);
-    setDetails(false);
+    setDetails(pinned && !isMobile);
     if (isMobile) focusPerson(id);
   };
   const closeSelection = () => {
@@ -294,7 +301,7 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
 
         {graph.persons.length === 0 && <EmptyState graph={graph} onCreated={(id) => (focusNext.current = id)} />}
 
-        {/* primeiro o resumo compacto; o painel completo só abre em "Ver detalhes" */}
+        {/* primeiro o resumo compacto; o painel completo abre em "Ver detalhes" ou logo, se estiver fixado */}
         {selected && !details && (
           <MobileActionBar
             person={selected}
@@ -311,7 +318,13 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
             key={selected.id}
             graph={graph}
             person={selected}
-            onClose={() => setDetails(false)}
+            onClose={() => {
+              // minimizar é escolher o painel fechado: deixa de estar fixado
+              setDetails(false);
+              pin(false);
+            }}
+            pinned={isMobile ? undefined : pinned}
+            onPin={pin}
             onSelect={select}
             onAdd={(relation) => setAddReq({ personId: selected.id, relation })}
             onDescribe={describe(selected.id)}
@@ -446,4 +459,13 @@ function NewPersonDialog({ graph, onClose, onCreated }: { graph: TreeGraph; onCl
       />
     </Modal>
   );
+}
+
+const PIN_KEY = "familia:painel-fixo";
+function readPinned() {
+  try {
+    return localStorage.getItem(PIN_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
