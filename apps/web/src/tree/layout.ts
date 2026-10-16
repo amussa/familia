@@ -187,6 +187,27 @@ export function kinshipDistance(persons: Person[], unions: Union[], gen: Map<str
   return dist;
 }
 
+/**
+ * Ordem dos irmãos no desenho: pela data de nascimento, quando existe (a convenção em genealogia).
+ * Os irmãos com data trocam de lugar só entre si, por ordem de nascimento; quem não tem data fica no
+ * lugar da ordem guardada (a do texto). Uma data só com o ano conta como o início desse ano.
+ */
+function birthOrder(persons: Person[], unions: Union[]): Union[] {
+  const born = new Map<string, number>();
+  for (const p of persons) {
+    const [y, m = 0, d = 0] = (p.birthDate ?? "").split("-").map(Number);
+    if (y) born.set(p.id, y * 10000 + m * 100 + d);
+  }
+  return unions.map((u) => {
+    const slots = u.children.map((c, i) => (born.has(c) ? i : -1)).filter((i) => i >= 0);
+    if (slots.length < 2) return u;
+    const byDate = slots.map((i) => u.children[i]).sort((a, b) => born.get(a)! - born.get(b)!);
+    const children = [...u.children];
+    slots.forEach((i, k) => (children[i] = byDate[k]));
+    return children.every((c, i) => c === u.children[i]) ? u : { ...u, children };
+  });
+}
+
 /** Peso de cada pessoa no desenho: quanto mais perto da raiz, mais pesa. */
 const kinshipWeight = (d: number | undefined) => 1 + 4 / (1 + (d ?? 99));
 
@@ -870,6 +891,7 @@ function layoutPart(
  * espaço livre ao lado da árvore — do lado e o mais perto possível de quem a liga, sem tapar nada.
  */
 export async function layoutTree(persons: Person[], unions: Union[], mode: LayoutMode = DEFAULT_MODE): Promise<LayoutResult> {
+  unions = birthOrder(persons, unions); // irmãos por data de nascimento, quando existe
   const gen = generations(persons, unions);
   const kin = kinshipDistance(persons, unions, gen);
   const detached = detachedInLaws(coupleBlocks(persons, unions), unions, kin);

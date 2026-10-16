@@ -12,7 +12,7 @@ Quando as regras entram em conflito, ganha a de cima:
 
 1. **Gerações certas**: cada geração numa linha horizontal.
 2. **Casais juntos**: os cônjuges nunca ficam separados.
-3. **Irmãos juntos e pela ordem do texto**.
+3. **Irmãos juntos**, por data de nascimento quando existe; sem data, pela ordem do texto.
 4. **Filhos por baixo dos pais**, o melhor possível.
 
 A regra 4 é a única que pode ceder. Numa família com muitos casamentos entre ramos, há casos
@@ -52,7 +52,10 @@ irmãos. Nesses casos aceita-se uma linha mais longa ou um cruzamento.
 `union_children.position` (base de dados), `orderRows()`
 
 - Os irmãos ficam **juntos** na mesma linha.
-- A ordem é a **posição guardada** de cada filho:
+- Os irmãos com **data de nascimento** ficam por ordem de nascimento (a convenção em genealogia).
+  Trocam de lugar só entre si: quem não tem data fica no lugar da ordem guardada. Uma data só com o
+  ano conta como o início desse ano (`birthOrder()`).
+- Sem data, a ordem é a **posição guardada** de cada filho:
   - um filho novo fica no fim da lista quando é ligado aos pais;
   - na descrição por IA, a IA lista as pessoas pela ordem em que aparecem no texto, por isso a
     ordem é a do texto;
