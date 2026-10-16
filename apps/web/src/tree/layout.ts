@@ -786,6 +786,30 @@ function layoutPart(
   }
   place();
 
+  // aproximar as famílias: fecha os corredores vazios que atravessam todas as linhas de cima a baixo.
+  // Tudo o que está à direita de um corredor anda para a esquerda: ninguém se cruza nem se sobrepõe,
+  // e as ligações que atravessam o corredor só encurtam. Entre fechos, os pais e os filhos voltam a
+  // alinhar-se; o último fecho não desalinha ninguém.
+  const collapse = () => {
+    const spans = unitRows.flat().map((un) => [x.get(un)!, x.get(un)! + un.w] as const).sort((a, b) => a[0] - b[0]);
+    const cuts: { at: number; by: number }[] = [];
+    let reach = spans.length ? spans[0][1] : 0;
+    for (const [a, b] of spans) {
+      if (a - reach > BLOCK_GAP) cuts.push({ at: a, by: a - reach - BLOCK_GAP });
+      reach = Math.max(reach, b);
+    }
+    for (const un of unitRows.flat()) {
+      const by = cuts.filter((c) => x.get(un)! >= c.at).reduce((acc, c) => acc + c.by, 0);
+      if (by) x.set(un, x.get(un)! - by);
+    }
+    return cuts.length > 0;
+  };
+  for (let round = 0; round < 6 && collapse(); round++) {
+    up();
+    down();
+  }
+  collapse();
+
   // ---------- resultado: as alturas e extensões de cada linha, e quem escreve as posições ----------
   const rowGen = rows.map(([g]) => g);
   const rowHeights = new Map<number, number>();

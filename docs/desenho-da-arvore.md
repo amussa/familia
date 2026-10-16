@@ -125,6 +125,11 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
 - A última passagem é de cima para baixo: no fim, os filhos ficam alinhados com os pais.
 - **Ajuste final:** o programa experimenta mover cada grupo de famílias para outras posições da
   sua linha e mantém a mudança só se a distância total entre filhos e pais diminuir.
+- **Aproximar as famílias:** no fim, o programa fecha os corredores vazios que atravessam todas as
+  linhas de cima a baixo. Tudo o que está à direita de um corredor anda para a esquerda, por isso
+  ninguém se cruza nem se sobrepõe, e as ligações que atravessam o corredor só encurtam. Entre fechos,
+  pais e filhos voltam a alinhar-se. Um ramo que nada puxa, como o do Ismael Ibrahimo, deixa assim de
+  ficar solto longe dos irmãos.
 - **Filhos em linhas diferentes:** um filho casado com alguém de outra geração fica noutra linha.
   A distância aos pais é medida **linha a linha**. O «meio» entre filhos de linhas diferentes não
   diz se estão perto dos pais (por exemplo, os filhos do Mussa Ibraimo: o Abdul Gani e o Hassam
