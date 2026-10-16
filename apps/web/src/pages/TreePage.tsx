@@ -5,26 +5,17 @@ import { useEffect, useState } from "react";
 import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../components/ui";
 import { api, whatsappUrl } from "../lib/api";
 import { signOut, useSession } from "../lib/auth";
+import { getPreference, setPreference } from "../lib/preferences";
 import { HistoryList } from "../components/History";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { FormatToggle, useFormat } from "../tree/format";
 import { TreeEditor } from "../tree/TreeEditor";
 
-const LAST_TREE = "familia:lastTree";
-
-function readLastTree() {
-  try {
-    return localStorage.getItem(LAST_TREE);
-  } catch {
-    return null;
-  }
-}
-
 export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const qc = useQueryClient();
   // atualiza de vez em quando (ex.: pedidos de senha nova para o dono)
   const trees = useQuery({ queryKey: ["trees"], queryFn: api.trees, refetchInterval: 60_000 });
-  const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? readLastTree());
+  const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? getPreference("lastTreeId") ?? null);
   // diálogo Família aberto num dos separadores
   const [share, setShare] = useState<"members" | "activity" | null>(null);
   const [format, setFormat] = useFormat();
@@ -51,9 +42,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
 
   useEffect(() => {
     if (!treeId) return;
-    try {
-      localStorage.setItem(LAST_TREE, treeId);
-    } catch {}
+    setPreference("lastTreeId", treeId);
     if (window.location.pathname !== "/") window.history.replaceState(null, "", "/");
   }, [treeId]);
 

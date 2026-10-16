@@ -5,6 +5,7 @@ import type {
   Member,
   PersonInput,
   PersonPatch,
+  Preferences,
   Relation,
   RelationInput,
   TreeGraph,
@@ -36,6 +37,9 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
 type WithGraph = { graph: TreeGraph };
 
 export const api = {
+  preferences: () => req<Preferences>("GET", "/me/preferences"),
+  updatePreferences: (p: Preferences) => req<Preferences>("PATCH", "/me/preferences", p),
+
   trees: () => req<TreeSummary[]>("GET", "/trees"),
   createTree: (name: string) => req<TreeSummary>("POST", "/trees", { name }),
   renameTree: (id: string, name: string) => req("PATCH", `/trees/${id}`, { name }),

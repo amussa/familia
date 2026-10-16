@@ -57,6 +57,21 @@ export const treeInput = z.object({ name: z.string().trim().min(1).max(120) });
 export const inviteInput = z.object({ role: z.enum(["editor", "viewer"]).default("editor") });
 export const joinLinkInput = z.object({ role: z.enum(["editor", "viewer"]).optional(), regenerate: z.boolean().optional() });
 
+/** Preferências de cada utilizador, guardadas na conta (iguais em todos os dispositivos). */
+export const preferencesInput = z
+  .object({
+    /** formato da árvore */
+    format: z.enum(["horizontal", "vertical"]),
+    /** null: segue o tema do telemóvel/computador */
+    theme: z.enum(["light", "dark"]).nullable(),
+    /** painel da pessoa fixado aberto (desktop) */
+    panelPinned: z.boolean(),
+    /** última família aberta */
+    lastTreeId: z.string().max(64).nullable(),
+  })
+  .partial();
+export type Preferences = z.output<typeof preferencesInput>;
+
 export interface Person {
   id: string;
   treeId: string;

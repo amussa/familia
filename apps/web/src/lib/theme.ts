@@ -1,23 +1,12 @@
 import { useSyncExternalStore } from "react";
+import { getPreference, setPreference, subscribePreferences } from "./preferences";
 
-/** Tema escolhido; sem escolha guardada, segue o tema do telemóvel/computador. */
-type Choice = "light" | "dark" | null;
-const KEY = "familia:tema";
+/** Tema escolhido (guardado nas preferências); sem escolha, segue o tema do telemóvel/computador. */
 const media = () => window.matchMedia("(prefers-color-scheme: dark)");
 const listeners = new Set<() => void>();
 
-function stored(): Choice {
-  try {
-    const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" ? v : null;
-  } catch {
-    return null;
-  }
-}
-
 function resolve(): "light" | "dark" {
-  const c = stored();
-  return c ?? (media().matches ? "dark" : "light");
+  return getPreference("theme") ?? (media().matches ? "dark" : "light");
 }
 
 /** Aplica o tema em <html> (as cores estão em index.css) e na barra do browser no telemóvel. */
@@ -29,14 +18,13 @@ function apply() {
 }
 
 // sem escolha guardada, acompanha mudanças do tema do sistema
-media().addEventListener("change", () => stored() === null && apply());
+media().addEventListener("change", () => !getPreference("theme") && apply());
+// a escolha pode chegar da conta (outro dispositivo) depois de a app abrir
+subscribePreferences(apply);
 apply();
 
 export function setTheme(theme: "light" | "dark") {
-  try {
-    localStorage.setItem(KEY, theme);
-  } catch {}
-  apply();
+  setPreference("theme", theme);
 }
 
 export function useTheme() {

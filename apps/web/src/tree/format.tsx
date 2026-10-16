@@ -1,6 +1,6 @@
 import { ArrowLeftRight, ArrowUpDown } from "lucide-react";
-import { useState } from "react";
 import { cx } from "../components/ui";
+import { setPreference, usePreference } from "../lib/preferences";
 import type { LayoutMode } from "./layout";
 
 /** Formatos de visualização da árvore. */
@@ -12,25 +12,13 @@ export const FORMATS = {
 } satisfies Record<string, { label: string; icon: typeof ArrowLeftRight; mode: LayoutMode }>;
 export type Format = keyof typeof FORMATS;
 
-/** Formato de quem ainda não escolheu nenhum (a escolha fica guardada no browser). */
+/** Formato de quem ainda não escolheu nenhum. */
 export const DEFAULT_FORMAT: Format = "vertical";
 
-/** Formato escolhido, lembrado neste browser. */
+/** Formato escolhido, guardado nas preferências da conta. */
 export function useFormat() {
-  const [format, setFormat] = useState<Format>(() => {
-    try {
-      const v = localStorage.getItem("familia:formato");
-      return v && v in FORMATS ? (v as Format) : DEFAULT_FORMAT;
-    } catch {
-      return DEFAULT_FORMAT;
-    }
-  });
-  const set = (f: Format) => {
-    setFormat(f);
-    try {
-      localStorage.setItem("familia:formato", f);
-    } catch {}
-  };
+  const format = usePreference("format") ?? DEFAULT_FORMAT;
+  const set = (f: Format) => setPreference("format", f);
   return [format, set] as const;
 }
 

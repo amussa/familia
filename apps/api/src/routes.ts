@@ -4,6 +4,8 @@ import {
   inviteInput,
   joinLinkInput,
   personPatch,
+  preferencesInput,
+  type Preferences,
   RELATIONS,
   applyPlanInput,
   describeInput,
@@ -19,7 +21,7 @@ import {
   type TreeGraph,
   type TreeSummary,
 } from "@familia/shared";
-import { and, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { randomBytes } from "node:crypto";
@@ -43,6 +45,7 @@ import {
   unionChildren,
   unions,
   user,
+  userPreferences,
 } from "./db/schema";
 import { env } from "./env";
 import { aiEnabled, checkRate, interpret, MODEL } from "./ai";
@@ -101,6 +104,26 @@ async function personTree(personId: string) {
 
 export const api = new Hono<AppEnv>()
   .use(requireUser)
+
+  // ---------- Preferências (da conta, iguais em todos os dispositivos) ----------
+  .get("/me/preferences", async (c) => {
+    const [row] = await db.select({ data: userPreferences.data }).from(userPreferences).where(eq(userPreferences.userId, c.var.user.id));
+    return c.json<Preferences>(row?.data ?? {});
+  })
+
+  .patch("/me/preferences", async (c) => {
+    const patch = parse(preferencesInput, await c.req.json());
+    // junta às que já estavam guardadas
+    const [row] = await db
+      .insert(userPreferences)
+      .values({ userId: c.var.user.id, data: patch })
+      .onConflictDoUpdate({
+        target: userPreferences.userId,
+        set: { data: sql`${userPreferences.data} || ${JSON.stringify(patch)}::jsonb`, updatedAt: new Date() },
+      })
+      .returning({ data: userPreferences.data });
+    return c.json<Preferences>(row.data);
+  })
 
   // ---------- Árvores ----------
   .get("/trees", async (c) => {

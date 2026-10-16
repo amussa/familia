@@ -25,6 +25,7 @@ import { MobileActionBar } from "./MobileActionBar";
 import { edgeTypes } from "./edges";
 import { DescribeDialog } from "./DescribeDialog";
 import { useIsMobile } from "../lib/useIsMobile";
+import { setPreference, usePreference } from "../lib/preferences";
 
 export function TreeEditor({ graph, format }: { graph: TreeGraph; format: Format }) {
   return (
@@ -49,13 +50,8 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
   const isMobile = useIsMobile();
   // primeiro o resumo compacto; os detalhes abrem a pedido, ou logo se o painel estiver fixado (desktop)
   const [details, setDetails] = useState(false);
-  const [pinned, setPinned] = useState(readPinned);
-  const pin = (on: boolean) => {
-    setPinned(on);
-    try {
-      localStorage.setItem(PIN_KEY, on ? "1" : "0");
-    } catch {}
-  };
+  const pinned = usePreference("panelPinned") ?? false;
+  const pin = (on: boolean) => setPreference("panelPinned", on);
   const focusNext = useRef<string | "fit" | null>("fit");
   // ao mudar de formato: pessoa de referência e onde estava no ecrã, para a vista não "saltar"
   const keepInView = useRef<{ id: string; sx: number; sy: number } | null>(null);
@@ -459,13 +455,4 @@ function NewPersonDialog({ graph, onClose, onCreated }: { graph: TreeGraph; onCl
       />
     </Modal>
   );
-}
-
-const PIN_KEY = "familia:painel-fixo";
-function readPinned() {
-  try {
-    return localStorage.getItem(PIN_KEY) === "1";
-  } catch {
-    return false;
-  }
 }

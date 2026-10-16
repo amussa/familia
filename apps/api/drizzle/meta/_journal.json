@@ -43,6 +43,13 @@
       "when": 1792051795466,
       "tag": "0005_nickname",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792175461379,
+      "tag": "0006_user_preferences",
+      "breakpoints": true
     }
   ]
 }

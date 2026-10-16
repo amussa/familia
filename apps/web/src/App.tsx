@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSession } from "./lib/auth";
+import { syncPreferences } from "./lib/preferences";
 import { Invite } from "./pages/Invite";
 import { Join, JoinBanner } from "./pages/Join";
 import { Login } from "./pages/Login";
@@ -13,6 +14,9 @@ export function App() {
   const joinToken = path.match(/^\/familia\/([\w-]+)/)?.[1];
   const inviteToken = path.match(/^\/convite\/([\w-]+)/)?.[1];
   const resetToken = path.match(/^\/nova-senha\/([\w-]+)/)?.[1];
+  // preferências da conta (formato, tema…): iguais em todos os dispositivos
+  const userId = session.data?.user.id ?? null;
+  useEffect(() => void syncPreferences(userId), [userId]);
 
   const goHome = (treeId?: string) => {
     window.history.replaceState(null, "", "/");
