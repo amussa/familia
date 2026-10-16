@@ -617,8 +617,9 @@ function layoutPart(
   const vertical = (bi: number) => mode.couplesVertical && blocks[bi].length >= 2;
   // com vários cônjuges (3 ou mais no bloco), cada casamento tem o seu ponto do lado direito
   const sideDots = (bi: number) => vertical(bi) && blocks[bi].length > 2;
-  // na vertical, quem tem pais na árvore fica em cima (a linha dos pais chega-lhe por cima)
-  blocks.forEach((b, bi) => vertical(bi) && !globalParent.has(b[0]) && globalParent.has(b[1]) && b.reverse());
+  // na vertical, fica em cima o cônjuge da família a que o casal pertence (a linha dos pais chega-lhe
+  // por cima); quem cedeu (os pais estão noutra parte do desenho) conta como sem pais e fica em baixo
+  blocks.forEach((b, bi) => vertical(bi) && !parentUnion.has(b[0]) && parentUnion.has(b[1]) && b.reverse());
   const where = new Map<string, { block: number; index: number }>();
   blocks.forEach((b, bi) => b.forEach((id, i) => where.set(id, { block: bi, index: i })));
   const pOff = (bi: number, i: number) =>

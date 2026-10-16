@@ -44,6 +44,8 @@ irmãos. Nesses casos aceita-se uma linha mais longa ou um cruzamento.
   Uma cadeia (A casado com B, B casado com C) é desenhada A, B, C.
 - Cada cônjuge fica virado para o lado da **sua própria família**, isto é, para o lado onde estão
   os seus pais. Um cônjuge sem pais na árvore fica do lado de fora do grupo de irmãos do outro.
+- No formato vertical, fica em cima o cônjuge da família a que o casal pertence, porque a linha dos
+  pais lhe chega por cima. Quem cedeu fica em baixo, e a linha dos pais dele entra pela esquerda.
 - O **ponto do casal** (de onde descem os filhos) fica a meio dos dois, 18 px abaixo dos cartões
   (`UNION_DROP`).
 
