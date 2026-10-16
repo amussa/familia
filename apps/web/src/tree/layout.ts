@@ -124,6 +124,72 @@ export function unionGeneration(u: Union, gen: Map<string, number>) {
   return Math.min(...u.children.map((c) => gen.get(c) ?? 0)) - 1;
 }
 
+/**
+ * Distância de parentesco de cada pessoa à raiz — os antepassados mais antigos (a linha de topo de
+ * cada árvore ligada): cada passo pai/filho conta 1 e cada casamento conta 2, porque o sangue pesa
+ * mais do que o casamento.
+ */
+export function kinshipDistance(persons: Person[], unions: Union[], gen: Map<string, number>) {
+  const dist = new Map<string, number>();
+  const adj = new Map<string, [string, number][]>(persons.map((p) => [p.id, []]));
+  const link = (a: string, b: string, w: number) => {
+    adj.get(a)?.push([b, w]);
+    adj.get(b)?.push([a, w]);
+  };
+  for (const u of unions) {
+    const ps = [u.partnerA, u.partnerB].filter((p): p is string => !!p);
+    if (ps.length === 2) link(ps[0], ps[1], 2);
+    for (const c of u.children) ps.forEach((p) => link(p, c, 1));
+    // irmãos sem pais conhecidos: como se passassem pelo pai/mãe em falta
+    if (!ps.length) for (let i = 1; i < u.children.length; i++) link(u.children[0], u.children[i], 2);
+  }
+  // raiz de cada árvore ligada: quem está na linha mais alta dessa árvore
+  const comp = new Map<string, number>();
+  let n = 0;
+  for (const p of persons) {
+    if (comp.has(p.id)) continue;
+    const stack = [p.id];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (comp.has(id)) continue;
+      comp.set(id, n);
+      adj.get(id)?.forEach(([to]) => stack.push(to));
+    }
+    n++;
+  }
+  const top = new Map<number, number>();
+  const size = new Map<number, number>();
+  for (const p of persons) {
+    const c = comp.get(p.id)!;
+    top.set(c, Math.min(top.get(c) ?? Infinity, gen.get(p.id) ?? 0));
+    size.set(c, (size.get(c) ?? 0) + 1);
+  }
+  const open = new Set<string>();
+  for (const p of persons)
+    // quem não tem ligações não é raiz de nada (não ganha peso para ficar preso no sítio)
+    if (size.get(comp.get(p.id)!)! > 1 && (gen.get(p.id) ?? 0) === top.get(comp.get(p.id)!)) {
+      dist.set(p.id, 0);
+      open.add(p.id);
+    }
+  // Dijkstra simples (árvores de família têm poucas centenas de pessoas)
+  while (open.size) {
+    let cur = "";
+    for (const id of open) if (!cur || dist.get(id)! < dist.get(cur)!) cur = id;
+    open.delete(cur);
+    for (const [to, w] of adj.get(cur) ?? []) {
+      const d = dist.get(cur)! + w;
+      if (d < (dist.get(to) ?? Infinity)) {
+        dist.set(to, d);
+        open.add(to);
+      }
+    }
+  }
+  return dist;
+}
+
+/** Peso de cada pessoa no desenho: quanto mais perto da raiz, mais pesa. */
+const kinshipWeight = (d: number | undefined) => 1 + 4 / (1 + (d ?? 99));
+
 /** Espaço entre cônjuges dentro do mesmo bloco de casal. */
 const COUPLE_GAP = 28;
 /** Distância do fundo do casal ao ponto da união. */
@@ -412,7 +478,7 @@ const ROW_GAP = 92;
  * Posições mais próximas das desejadas (`target`, x à esquerda de cada bloco) mantendo a ordem
  * e o espaço mínimo entre blocos — regressão isotónica (pool adjacent violators).
  */
-function placeRow(target: number[], widths: number[]) {
+function placeRow(target: number[], widths: number[], weights: number[] = target.map(() => 1)) {
   // x_i = y_i + offset_i, com y não decrescente
   const offset: number[] = [];
   let acc = 0;
@@ -420,17 +486,19 @@ function placeRow(target: number[], widths: number[]) {
     offset.push(acc);
     acc += widths[i] + BLOCK_GAP;
   }
-  const pools: { sum: number; n: number }[] = [];
+  // cada bloco puxa com o seu peso: quando não cabem todos, quem pesa mais fica mais perto do sítio certo
+  const pools: { sum: number; w: number; n: number }[] = [];
   for (let i = 0; i < target.length; i++) {
-    pools.push({ sum: target[i] - offset[i], n: 1 });
-    while (pools.length > 1 && pools[pools.length - 2].sum / pools[pools.length - 2].n > pools[pools.length - 1].sum / pools[pools.length - 1].n) {
+    pools.push({ sum: (target[i] - offset[i]) * weights[i], w: weights[i], n: 1 });
+    while (pools.length > 1 && pools[pools.length - 2].sum / pools[pools.length - 2].w > pools[pools.length - 1].sum / pools[pools.length - 1].w) {
       const top = pools.pop()!;
       pools[pools.length - 1].sum += top.sum;
+      pools[pools.length - 1].w += top.w;
       pools[pools.length - 1].n += top.n;
     }
   }
   const out: number[] = [];
-  for (const p of pools) for (let k = 0; k < p.n; k++) out.push(p.sum / p.n + offset[out.length]);
+  for (const p of pools) for (let k = 0; k < p.n; k++) out.push(p.sum / p.w + offset[out.length]);
   return out;
 }
 
@@ -444,6 +512,9 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   const blocks = coupleBlocks(persons, unions);
   const blockGen = (b: string[]) => Math.max(...b.map((id) => gen.get(id) ?? 0));
   const rows = familyOrder(blocks, unions, blockGen);
+  // quem está mais perto da raiz pesa mais quando nem todos os filhos cabem por baixo dos pais
+  const kin = kinshipDistance(persons, unions, gen);
+  const weight = (id: string) => kinshipWeight(kin.get(id));
   const chains = orderRows(rows, blocks, unions); // filhos por baixo dos pais, casais e irmãos juntos
   const parentUnion = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
@@ -543,16 +614,31 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   const centerOf = (id: string) => blockX(where.get(id)!.block) + pOff(where.get(id)!.block, where.get(id)!.index).dx + PERSON_W / 2;
   const familyUnions = unions.filter((u) => unionLocalX.has(u.id) && u.children.some((c) => where.has(c)));
   const unionX = (u: Union) => blockX(unionBlock.get(u.id)!) + unionLocalX.get(u.id)!;
-  const groupCenter = (u: Union, inRow?: Set<Unit>) => {
-    const xs = u.children.filter((c) => where.has(c) && (!inRow || inRow.has(unitOf.get(where.get(c)!.block)!))).map(centerOf);
+  const groupCenter = (u: Union, inRow: Set<Unit>) => {
+    const xs = u.children.filter((c) => where.has(c) && inRow.has(unitOf.get(where.get(c)!.block)!)).map(centerOf);
     return xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : null;
   };
+  // filhos casados com alguém de outra geração ficam noutra linha: cada linha de filhos conta à parte
+  // (o "meio" entre filhos de linhas diferentes não diz se estão perto dos pais)
+  const unitRowIndex = new Map<Unit, number>();
+  unitRows.forEach((row, k) => row.forEach((un) => unitRowIndex.set(un, k)));
+  const rowGroups = (u: Union) => {
+    const byRow = new Map<number, number[]>();
+    for (const c of u.children) {
+      if (!where.has(c)) continue;
+      const k = unitRowIndex.get(unitOf.get(where.get(c)!.block)!)!;
+      byRow.set(k, [...(byRow.get(k) ?? []), centerOf(c)]);
+    }
+    return [...byRow.values()].map((xs) => ({ center: (Math.min(...xs) + Math.max(...xs)) / 2, n: xs.length }));
+  };
+  const unitWeight = (un: Unit) => Math.max(...un.blocks.flatMap((bi) => blocks[bi].map(weight)));
+  const unionWeight = (u: Union) => Math.max(...[u.partnerA, u.partnerB, ...u.children].filter((p): p is string => !!p).map(weight));
   const settle = (row: Unit[], shift: Map<Unit, number[]>) => {
     const target = row.map((un) => {
       const d = shift.get(un);
       return x.get(un)! + (d?.length ? d.reduce((a, c) => a + c, 0) / d.length : 0);
     });
-    placeRow(target, row.map((un) => un.w)).forEach((v, i) => x.set(row[i], v));
+    placeRow(target, row.map((un) => un.w), row.map(unitWeight)).forEach((v, i) => x.set(row[i], v));
   };
   const down = () => {
     for (const row of unitRows) {
@@ -577,8 +663,10 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
       for (const u of familyUnions) {
         const un = unitOf.get(unionBlock.get(u.id)!)!;
         if (!inRow.has(un)) continue;
-        const gc = groupCenter(u);
-        if (gc !== null) shift.set(un, [...(shift.get(un) ?? []), gc - unionX(u)]);
+        // o casal vai para cima dos filhos, pesando cada linha pelo número de filhos que lá estão
+        const gs = rowGroups(u);
+        const n = gs.reduce((a, g) => a + g.n, 0);
+        if (n) shift.set(un, [...(shift.get(un) ?? []), gs.reduce((a, g) => a + g.center * g.n, 0) / n - unionX(u)]);
       }
       settle(row, shift);
     }
@@ -594,10 +682,7 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   };
   // quão longe ficam, no total, os filhos dos pais
   const cost = () =>
-    familyUnions.reduce((acc, u) => {
-      const gc = groupCenter(u);
-      return acc + (gc === null ? 0 : Math.abs(gc - unionX(u)));
-    }, 0);
+    familyUnions.reduce((acc, u) => acc + unionWeight(u) * rowGroups(u).reduce((a, g) => a + Math.abs(g.center - unionX(u)), 0), 0);
 
   // pesquisa de trocas: move grupos de famílias numa linha se os filhos ficarem, no total, mais perto dos pais
   place();

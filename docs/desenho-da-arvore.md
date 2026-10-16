@@ -108,6 +108,17 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
 - A última passagem é de cima para baixo: no fim, os filhos ficam alinhados com os pais.
 - **Ajuste final:** o programa experimenta mover cada grupo de famílias para outras posições da
   sua linha e mantém a mudança só se a distância total entre filhos e pais diminuir.
+- **Filhos em linhas diferentes:** um filho casado com alguém de outra geração fica noutra linha.
+  A distância aos pais é medida **linha a linha**. O «meio» entre filhos de linhas diferentes não
+  diz se estão perto dos pais (por exemplo, os filhos do Mussa Ibraimo: o Abdul Gani e o Hassam
+  estão uma linha abaixo dos irmãos).
+- **Peso em relação à raiz:** a raiz são os antepassados mais antigos, as pessoas da linha de
+  topo de cada árvore ligada. Cada pessoa tem uma distância de parentesco até eles: cada passo
+  pai/filho conta 1 e cada casamento conta 2, porque o sangue pesa mais do que o casamento. O peso
+  é `1 + 4 / (1 + distância)`. Quando nem todos os filhos cabem por baixo dos pais, as famílias mais
+  perto da raiz ficam mais perto do sítio certo, e as mais afastadas cedem. Exemplo: os filhos do
+  Mussa Ibraimo (netos do Ibrahimo Sulemangy, distância 2) pesam mais do que os do Roque
+  (distância 4).
 - Cada geração fica a `PERSON_H + ROW_GAP` (76 + 92 px) da seguinte.
 
 ## 7. Linhas
