@@ -65,13 +65,19 @@ irmãos. Nesses casos aceita-se uma linha mais longa ou um cruzamento.
 
 Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de irmãos ao mesmo tempo.
 
-- **Cônjuge sem ligação à raiz:** quem casou com alguém ligado à raiz e vem de uma família que só
-  chega à raiz através desse casamento fica com o cônjuge. A família dele (pais e irmãos) não fica
-  com o casal, não se cola a ele e não o puxa: fica junto dos seus, por baixo dos pais, e a linha
-  até ele fica mais longa. Exemplo: o Zuneide fica com a Saima, por baixo do Roque e da Gina; os
-  pais dele (Ibrahimo Mahomed Issá e Nassim Valy) e os irmãos (Sheila e Imtiaz) ficam à parte.
-  Uma família ligada à raiz por outro caminho continua a colar-se ao casal. Exemplo: a família da
-  Jamila Valy, ligada pelo casamento do avô Hafez com a Zuleika.
+- **Cônjuge sem ligação própria à raiz:** quem casou com alguém mais perto da raiz e vem de uma
+  família sem caminho para a raiz mais curto do que através desse casamento fica com o cônjuge.
+  Em números, os pais dele estão 4 passos mais longe da raiz do que os pais do cônjuge (cônjuge +1,
+  casamento +2, pais +1). A família dele (pais e irmãos) não fica com o casal, não se cola a ele e
+  não o puxa: fica junto dos seus, e a linha até ele fica mais longa. Ligações por outros casamentos
+  igualmente longos não contam.
+  - Exemplo: o Zuneide fica com a Saima, por baixo do Roque e da Gina. Os pais dele estão a 7
+    passos da raiz e os da Saima a 3. O casamento do tio Issufo Mahomed Issá com a Jasmins dá um
+    caminho igualmente longo, por isso não conta. A família Issá (Mahomed Issá, Ibrahimo Mahomed,
+    Sheila, Imtiaz) fica à parte e não ocupa lugar entre outras famílias.
+  - Contra-exemplo: a Jamila Valy não cede. Os pais dela estão a 4 passos e os do Abdul Gani a 1,
+    porque a família dela tem um caminho mais curto, pelo casamento do avô Hafez com a Zuleika. A
+    Culssum continua ao lado dela.
 - Nos outros casos, o casal fica na família onde está **mais a meio** dos irmãos, para essa
   família não ser partida. Exemplo: se um cônjuge é o 2.º de 4 irmãos e o outro o 1.º de 5, o
   casal fica com os irmãos do primeiro.

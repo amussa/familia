@@ -191,38 +191,27 @@ export function kinshipDistance(persons: Person[], unions: Union[], gen: Map<str
 const kinshipWeight = (d: number | undefined) => 1 + 4 / (1 + (d ?? 99));
 
 /**
- * Quem casou com alguém ligado à raiz e vem de uma família que só chega à raiz através dele
- * (os pais não têm outra ligação à raiz): fica com o cônjuge, e os pais e irmãos dele não o
- * puxam nem se colam ao casal — ficam junto dos seus, com a linha até ele mais longa.
+ * Quem casou com alguém mais perto da raiz e vem de uma família sem caminho para a raiz mais curto
+ * do que através deste casamento (os pais dele ficam 4 passos mais longe do que os do cônjuge:
+ * cônjuge +1, casamento +2, pais +1): fica com o cônjuge, e os pais e irmãos dele não o puxam nem
+ * se colam ao casal — ficam junto dos seus, com a linha até ele mais longa. Ligações por outros
+ * casamentos igualmente longos não contam.
  */
-function detachedInLaws(blocks: string[][], unions: Union[], roots: Set<string>) {
-  const adj = new Map<string, string[]>();
-  for (const u of unions) {
-    const all = [u.partnerA, u.partnerB, ...u.children].filter((p): p is string => !!p);
-    for (const a of all) adj.set(a, [...(adj.get(a) ?? []), ...all.filter((b) => b !== a)]);
-  }
+function detachedInLaws(blocks: string[][], unions: Union[], kin: Map<string, number>) {
   const parentUnion = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
-  // a família de m (pais e irmãos) chega à raiz sem passar por m?
-  const linked = (m: string) => {
+  // distância à raiz da família de cada pessoa (o pai ou a mãe mais perto da raiz)
+  const famDist = (m: string) => {
     const u = parentUnion.get(m)!;
-    const seen = new Set([m]);
-    const stack = [u.partnerA, u.partnerB, ...u.children].filter((p): p is string => !!p && p !== m);
-    while (stack.length) {
-      const id = stack.pop()!;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      if (roots.has(id)) return true;
-      stack.push(...(adj.get(id) ?? []));
-    }
-    return false;
+    const ds = [u.partnerA, u.partnerB].filter((p): p is string => !!p).map((p) => kin.get(p) ?? Infinity);
+    return ds.length ? Math.min(...ds) : Infinity;
   };
   const out = new Set<string>();
   for (const b of blocks) {
     const withParents = b.filter((m) => parentUnion.has(m));
     if (withParents.length < 2) continue;
-    const ok = new Map(withParents.map((m) => [m, linked(m)]));
-    for (const m of withParents) if (!ok.get(m) && withParents.some((o) => ok.get(o))) out.add(m);
+    const best = Math.min(...withParents.map(famDist));
+    for (const m of withParents) if (famDist(m) >= best + 4) out.add(m);
   }
   return out;
 }
@@ -553,7 +542,7 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   // quem está mais perto da raiz pesa mais quando nem todos os filhos cabem por baixo dos pais
   const kin = kinshipDistance(persons, unions, gen);
   const weight = (id: string) => kinshipWeight(kin.get(id));
-  const detached = detachedInLaws(blocks, unions, new Set([...kin].filter(([, d]) => d === 0).map(([id]) => id)));
+  const detached = detachedInLaws(blocks, unions, kin);
   const chains = orderRows(rows, blocks, unions, detached); // filhos por baixo dos pais, casais e irmãos juntos
   const parentUnion = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
