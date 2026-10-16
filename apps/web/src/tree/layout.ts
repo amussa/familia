@@ -283,6 +283,10 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
       const pb = u && parentsBlock(u);
       return pb !== undefined && rowOf.get(pb)! < rowOf.get(bi)!;
     });
+  // casamentos de cada pessoa (quem tem vários cônjuges é o centro do bloco)
+  const marriages = new Map<string, number>();
+  for (const u of unions)
+    if (u.partnerA && u.partnerB) for (const p of [u.partnerA, u.partnerB]) marriages.set(p, (marriages.get(p) ?? 0) + 1);
   const home = new Map<number, Union | undefined>();
   for (const [, row] of rows)
     for (const bi of row) {
@@ -290,7 +294,10 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
       const interior = (u: Union) => {
         const ms = row.filter((x) => groupsOf(x).some((g) => g.id === u.id)).sort((a, b) => sibIndex(a, u) - sibIndex(b, u));
         const i = ms.indexOf(bi);
-        return Math.min(i, ms.length - 1 - i) * 100 + ms.length;
+        // empate (na ponta de famílias do mesmo tamanho): fica com a família de quem é o centro do bloco
+        const member = blocks[bi].find((id) => u.children.includes(id));
+        const hub = Math.min(9, member ? (marriages.get(member) ?? 0) : 0);
+        return Math.min(i, ms.length - 1 - i) * 1000 + ms.length * 10 + hub;
       };
       home.set(bi, gs.sort((a, b) => interior(b) - interior(a))[0]);
     }
@@ -306,7 +313,7 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
   for (let pass = 0; pass < 6; pass++)
     for (const [, row] of rows) {
       // unidades: cada família (irmãos pela ordem guardada) ou um bloco sem pais na árvore
-      type Unit = { id: string; key: number; members: number[]; u?: Union; left?: Unit; right?: Unit };
+      type Unit = { id: string; key: number; members: number[]; u?: Union; left?: Unit; right?: Unit; guest?: boolean };
       const units = new Map<string, Unit>();
       for (const bi of row) {
         const u = home.get(bi);
@@ -332,9 +339,11 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
             if (side === "left" && !unit.left && !other.right) {
               unit.left = other;
               other.right = unit;
+              other.guest = true;
             } else if (side === "right" && !unit.right && !other.left) {
               unit.right = other;
               other.left = unit;
+              other.guest = true;
             }
           }
         });
@@ -355,9 +364,14 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
           seen.add(cur);
           chain.push(cur);
         }
-        // onde a cadeia devia começar para cada bloco ficar por baixo dos pais (média por bloco)
-        const slots = chain.flatMap((c) => c.members.map(() => c.key * row.length));
-        const desiredStart = slots.reduce((acc, d, j) => acc + (d - j), 0) / slots.length;
+        // onde a cadeia devia começar para cada bloco ficar por baixo dos pais (média por bloco);
+        // as famílias que se colaram a um casal de outra família cedem: só contam as que têm o casal
+        const hosts = chain.some((c) => !c.guest) ? chain.filter((c) => !c.guest) : chain;
+        const slots = chain.flatMap((c, k) => {
+          const j0 = chain.slice(0, k).reduce((a, x) => a + x.members.length, 0);
+          return hosts.includes(c) ? c.members.map((_, m) => c.key * row.length - (j0 + m)) : [];
+        });
+        const desiredStart = slots.reduce((acc, d) => acc + d, 0) / slots.length;
         chains.push({ key: desiredStart, list: chain.flatMap((c) => c.members) });
       }
       chains.sort((a, b) => a.key - b.key);

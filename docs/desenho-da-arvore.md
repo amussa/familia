@@ -68,9 +68,16 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
 - O casal fica na família onde está **mais a meio** dos irmãos, para essa família não ser partida.
   Exemplo: o Akil é o 2.º de 4 irmãos e a Aissa a 1.ª de 5, por isso o casal fica com os irmãos
   do Akil.
+- Se o casal estiver na ponta das duas famílias, fica com a **mais numerosa**. Se forem do mesmo
+  tamanho, fica com a família de quem é o centro do bloco (quem tem vários cônjuges). Exemplo: a
+  Saima e o Zuneide são ambos o 1.º de 3 irmãos, mas a Saima tem dois maridos, por isso o bloco
+  fica com os irmãos dela.
 - Se o casal estiver **na ponta** de uma família, a família do outro cônjuge cola-se desse lado.
   As famílias encadeadas formam um bloco de ordem fixa: «irmãos do Akil… Akil | Aissa | irmãos da
   Aissa…».
+- O bloco encadeado é posicionado pela família que tem o casal. A família que se colou **cede**:
+  segue-a e fica com a linha mais longa até aos pais, em vez de arrastar os irmãos do casal para
+  longe dos pais deles.
 - Consequência inevitável: se o casal não estiver na ponta, a família do outro cônjuge não pode
   ficar encostada a ele sem partir a primeira.
 
@@ -84,8 +91,8 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   - as famílias são ordenadas pela **posição dos pais** na linha de cima;
   - quem não tem pais na árvore (linha de topo, ou casais «de fora») é ordenado pela posição dos
     **filhos**;
-  - as cadeias de famílias (regra 4) são ordenadas pelo ponto onde deviam começar para cada
-    família ficar por baixo dos pais.
+  - as cadeias de famílias (regra 4) são ordenadas pelo ponto onde deviam começar para as
+    famílias que têm o casal ficarem por baixo dos pais (as famílias coladas não contam).
 
 ## 6. Posições
 
@@ -112,8 +119,8 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   e desce até ele.
 - **Faixas:** cada casal tem a sua linha horizontal. Quando as linhas de casais diferentes da
   mesma geração se sobrepõem, ficam a alturas diferentes, para não parecerem uma só.
-- Os cantos são arredondados (raio 8 px). Um filho quase por baixo do ponto do casal tem uma curva
-  suave, em vez de um degrau minúsculo.
+- Os cantos são arredondados (raio 8 px). Um filho quase por baixo do ponto do casal tem linhas
+  verticais a direito com um pequeno «S» à altura da linha do casal, em vez de um degrau minúsculo.
 - **Destaque:** ao selecionar uma pessoa, as linhas para os pais, os cônjuges e os filhos ficam a
   verde, mais grossas e por cima das outras.
 
