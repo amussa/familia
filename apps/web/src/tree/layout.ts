@@ -190,6 +190,43 @@ export function kinshipDistance(persons: Person[], unions: Union[], gen: Map<str
 /** Peso de cada pessoa no desenho: quanto mais perto da raiz, mais pesa. */
 const kinshipWeight = (d: number | undefined) => 1 + 4 / (1 + (d ?? 99));
 
+/**
+ * Quem casou com alguém ligado à raiz e vem de uma família que só chega à raiz através dele
+ * (os pais não têm outra ligação à raiz): fica com o cônjuge, e os pais e irmãos dele não o
+ * puxam nem se colam ao casal — ficam junto dos seus, com a linha até ele mais longa.
+ */
+function detachedInLaws(blocks: string[][], unions: Union[], roots: Set<string>) {
+  const adj = new Map<string, string[]>();
+  for (const u of unions) {
+    const all = [u.partnerA, u.partnerB, ...u.children].filter((p): p is string => !!p);
+    for (const a of all) adj.set(a, [...(adj.get(a) ?? []), ...all.filter((b) => b !== a)]);
+  }
+  const parentUnion = new Map<string, Union>();
+  for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
+  // a família de m (pais e irmãos) chega à raiz sem passar por m?
+  const linked = (m: string) => {
+    const u = parentUnion.get(m)!;
+    const seen = new Set([m]);
+    const stack = [u.partnerA, u.partnerB, ...u.children].filter((p): p is string => !!p && p !== m);
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (roots.has(id)) return true;
+      stack.push(...(adj.get(id) ?? []));
+    }
+    return false;
+  };
+  const out = new Set<string>();
+  for (const b of blocks) {
+    const withParents = b.filter((m) => parentUnion.has(m));
+    if (withParents.length < 2) continue;
+    const ok = new Map(withParents.map((m) => [m, linked(m)]));
+    for (const m of withParents) if (!ok.get(m) && withParents.some((o) => ok.get(o))) out.add(m);
+  }
+  return out;
+}
+
 /** Espaço entre cônjuges dentro do mesmo bloco de casal. */
 const COUPLE_GAP = 28;
 /** Distância do fundo do casal ao ponto da união. */
@@ -326,7 +363,7 @@ function familyOrder(blocks: string[][], unions: Union[], blockGen: (b: string[]
  * - as famílias são ordenadas pela posição dos pais; quem não tem pais na árvore, pela posição
  *   dos filhos — em várias passagens, para cada geração acertar com as vizinhas.
  */
-function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union[]): number[][][] {
+function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union[], detached: Set<string>): number[][][] {
   const chainsByRow = new Map<number[], number[][]>();
   const parentUnion = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
@@ -343,9 +380,10 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
     return p === undefined ? undefined : blockOf.get(p);
   };
   const sibIndex = (bi: number, u: Union) => Math.min(...blocks[bi].map((id) => u.children.indexOf(id)).filter((i) => i >= 0));
-  // famílias (com pais numa linha de cima) a que cada bloco pertence
+  // famílias (com pais numa linha de cima) a que cada bloco pertence; a família de quem casou com
+  // alguém ligado à raiz, sem outra ligação, não conta (não fica com o casal nem se cola a ele)
   const groupsOf = (bi: number) =>
-    [...new Set(blocks[bi].map((id) => parentUnion.get(id)))].filter((u): u is Union => {
+    [...new Set(blocks[bi].filter((id) => !detached.has(id)).map((id) => parentUnion.get(id)))].filter((u): u is Union => {
       const pb = u && parentsBlock(u);
       return pb !== undefined && rowOf.get(pb)! < rowOf.get(bi)!;
     });
@@ -371,7 +409,7 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
     const xs = unions
       .filter((u) => parentsBlock(u) === bi)
       .flatMap((u) => u.children)
-      .filter((c) => blockOf.has(c))
+      .filter((c) => blockOf.has(c) && !detached.has(c))
       .map((c) => norm.get(blockOf.get(c)!)!);
     return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined;
   };
@@ -515,7 +553,8 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   // quem está mais perto da raiz pesa mais quando nem todos os filhos cabem por baixo dos pais
   const kin = kinshipDistance(persons, unions, gen);
   const weight = (id: string) => kinshipWeight(kin.get(id));
-  const chains = orderRows(rows, blocks, unions); // filhos por baixo dos pais, casais e irmãos juntos
+  const detached = detachedInLaws(blocks, unions, new Set([...kin].filter(([, d]) => d === 0).map(([id]) => id)));
+  const chains = orderRows(rows, blocks, unions, detached); // filhos por baixo dos pais, casais e irmãos juntos
   const parentUnion = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
 
@@ -615,7 +654,7 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   const familyUnions = unions.filter((u) => unionLocalX.has(u.id) && u.children.some((c) => where.has(c)));
   const unionX = (u: Union) => blockX(unionBlock.get(u.id)!) + unionLocalX.get(u.id)!;
   const groupCenter = (u: Union, inRow: Set<Unit>) => {
-    const xs = u.children.filter((c) => where.has(c) && inRow.has(unitOf.get(where.get(c)!.block)!)).map(centerOf);
+    const xs = u.children.filter((c) => where.has(c) && !detached.has(c) && inRow.has(unitOf.get(where.get(c)!.block)!)).map(centerOf);
     return xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : null;
   };
   // filhos casados com alguém de outra geração ficam noutra linha: cada linha de filhos conta à parte
@@ -625,7 +664,7 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   const rowGroups = (u: Union) => {
     const byRow = new Map<number, number[]>();
     for (const c of u.children) {
-      if (!where.has(c)) continue;
+      if (!where.has(c) || detached.has(c)) continue;
       const k = unitRowIndex.get(unitOf.get(where.get(c)!.block)!)!;
       byRow.set(k, [...(byRow.get(k) ?? []), centerOf(c)]);
     }
@@ -649,7 +688,8 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
         if (gc === null) continue;
         const d = unionX(u) - gc;
         for (const c of u.children) {
-          const un = where.has(c) ? unitOf.get(where.get(c)!.block) : undefined;
+          // quem ficou com o cônjuge não é puxado pelos pais (senão o casal fica a meio caminho)
+          const un = where.has(c) && !detached.has(c) ? unitOf.get(where.get(c)!.block) : undefined;
           if (un && inRow.has(un)) shift.set(un, [...(shift.get(un) ?? []), d]);
         }
       }

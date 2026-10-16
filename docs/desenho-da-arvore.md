@@ -65,16 +65,20 @@ irmãos. Nesses casos aceita-se uma linha mais longa ou um cruzamento.
 
 Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de irmãos ao mesmo tempo.
 
-- O casal fica na família onde está **mais a meio** dos irmãos, para essa família não ser partida.
-  Exemplo: o Akil é o 2.º de 4 irmãos e a Aissa a 1.ª de 5, por isso o casal fica com os irmãos
-  do Akil.
+- **Cônjuge sem ligação à raiz:** quem casou com alguém ligado à raiz e vem de uma família que só
+  chega à raiz através desse casamento fica com o cônjuge. A família dele (pais e irmãos) não fica
+  com o casal, não se cola a ele e não o puxa: fica junto dos seus, por baixo dos pais, e a linha
+  até ele fica mais longa. Exemplo: o Zuneide fica com a Saima, por baixo do Roque e da Gina; os
+  pais dele (Ibrahimo Mahomed Issá e Nassim Valy) e os irmãos (Sheila e Imtiaz) ficam à parte.
+  Uma família ligada à raiz por outro caminho continua a colar-se ao casal. Exemplo: a família da
+  Jamila Valy, ligada pelo casamento do avô Hafez com a Zuleika.
+- Nos outros casos, o casal fica na família onde está **mais a meio** dos irmãos, para essa
+  família não ser partida. Exemplo: se um cônjuge é o 2.º de 4 irmãos e o outro o 1.º de 5, o
+  casal fica com os irmãos do primeiro.
 - Se o casal estiver na ponta das duas famílias, fica com a **mais numerosa**. Se forem do mesmo
-  tamanho, fica com a família de quem é o centro do bloco (quem tem vários cônjuges). Exemplo: a
-  Saima e o Zuneide são ambos o 1.º de 3 irmãos, mas a Saima tem dois maridos, por isso o bloco
-  fica com os irmãos dela.
+  tamanho, fica com a família de quem é o centro do bloco (quem tem vários cônjuges).
 - Se o casal estiver **na ponta** de uma família, a família do outro cônjuge cola-se desse lado.
-  As famílias encadeadas formam um bloco de ordem fixa: «irmãos do Akil… Akil | Aissa | irmãos da
-  Aissa…».
+  As famílias encadeadas formam um bloco de ordem fixa: «irmãos dele… ele | ela | irmãos dela…».
 - O bloco encadeado é posicionado pela família que tem o casal. A família que se colou **cede**:
   segue-a e fica com a linha mais longa até aos pais, em vez de arrastar os irmãos do casal para
   longe dos pais deles.
