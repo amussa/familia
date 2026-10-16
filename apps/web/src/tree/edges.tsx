@@ -57,9 +57,13 @@ export const ChildEdge = memo(function ChildEdge({ id, sourceX, sourceY, targetX
       />
     );
   }
-  // filho quase por baixo do ponto: curva suave em vez de um degrau minúsculo
+  // filho quase por baixo do ponto: verticais a direito com um pequeno S na faixa do casal
+  // (uma curva única de ponta a ponta fica uma diagonal comprida quando as gerações estão afastadas)
   if (Math.abs(targetX - sourceX) < 2 * R) {
-    const path = `M ${sourceX} ${sourceY} C ${sourceX} ${bus}, ${targetX} ${bus}, ${targetX} ${targetY}`;
+    const h = Math.min(R, (bus - sourceY) / 2, (targetY - bus) / 2);
+    const path =
+      `M ${sourceX} ${sourceY} L ${sourceX} ${bus - h}` +
+      ` C ${sourceX} ${bus}, ${targetX} ${bus}, ${targetX} ${bus + h} L ${targetX} ${targetY}`;
     return <BaseEdge id={id} path={path} style={style(data?.highlight)} />;
   }
   return (
