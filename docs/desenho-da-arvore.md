@@ -78,6 +78,13 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   - Contra-exemplo: a Jamila Valy não cede. Os pais dela estão a 4 passos e os do Abdul Gani a 1,
     porque a família dela tem um caminho mais curto, pelo casamento do avô Hafez com a Zuleika. A
     Culssum continua ao lado dela.
+- **Ilhas** (`islandsOf()`, `layoutTree()`): a família de quem cedeu fica fora da árvore principal,
+  com os pais, os irmãos e os descendentes deles. É desenhada à parte, com os pais por cima dos
+  filhos, e encaixada inteira no espaço livre ao lado da árvore, sem tapar nada em nenhuma linha.
+  Fica do lado e o mais perto possível de quem a liga, medido pela linha do casal até essa pessoa.
+  Havendo várias ilhas, são encaixadas uma a uma, começando pela que fica mais perto. Não mexem nas
+  famílias de sangue. Exemplo: a família Issá fica encostada à esquerda, do lado do Zuneide e do
+  Issufo.
 - Nos outros casos, o casal fica na família onde está **mais a meio** dos irmãos, para essa
   família não ser partida. Exemplo: se um cônjuge é o 2.º de 4 irmãos e o outro o 1.º de 5, o
   casal fica com os irmãos do primeiro.

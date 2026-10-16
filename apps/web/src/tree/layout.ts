@@ -216,6 +216,44 @@ function detachedInLaws(blocks: string[][], unions: Union[], kin: Map<string, nu
   return out;
 }
 
+/**
+ * Ilhas: famílias que só se ligam à árvore através de quem cedeu (casou com alguém mais perto da
+ * raiz). Sem essa ligação ficam sem caminho para a raiz. Devolve a ilha de cada pessoa e, para cada
+ * ilha, quem a liga à árvore.
+ */
+function islandsOf(persons: Person[], unions: Union[], detached: Set<string>, kin: Map<string, number>) {
+  const adj = new Map<string, string[]>(persons.map((p) => [p.id, []]));
+  for (const u of unions) {
+    const all = [u.partnerA, u.partnerB, ...u.children.filter((c) => !detached.has(c))].filter((p): p is string => !!p);
+    for (const a of all) adj.get(a)?.push(...all.filter((b) => b !== a));
+  }
+  const comp = new Map<string, number>();
+  let n = 0;
+  for (const p of persons) {
+    if (comp.has(p.id)) continue;
+    const stack = [p.id];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (comp.has(id)) continue;
+      comp.set(id, n);
+      stack.push(...(adj.get(id) ?? []));
+    }
+    n++;
+  }
+  const rooted = new Set([...kin].filter(([, d]) => d === 0).map(([id]) => comp.get(id)));
+  const island = new Map<string, number>();
+  for (const p of persons) if (!rooted.has(comp.get(p.id))) island.set(p.id, comp.get(p.id)!);
+  const links = new Map<number, string[]>();
+  for (const u of unions)
+    for (const c of u.children) {
+      const i = [u.partnerA, u.partnerB].map((p) => (p ? island.get(p) : undefined)).find((v) => v !== undefined);
+      if (detached.has(c) && i !== undefined && !island.has(c)) links.set(i, [...(links.get(i) ?? []), c]);
+    }
+  // só contam as ilhas presas à árvore por alguém que cedeu (as outras são árvores à parte)
+  for (const [id, i] of island) if (!links.has(i)) island.delete(id);
+  return { island, links };
+}
+
 /** Espaço entre cônjuges dentro do mesmo bloco de casal. */
 const COUPLE_GAP = 28;
 /** Distância do fundo do casal ao ponto da união. */
@@ -530,19 +568,26 @@ function placeRow(target: number[], widths: number[], weights: number[] = target
 }
 
 /**
- * Layout da árvore: uma linha por geração, casais lado a lado (blocos), irmãos juntos pela ordem
- * família a família, e filhos centrados por baixo dos pais. Várias passagens alternadas puxam cada
- * grupo de filhos para debaixo do ponto do casal e cada casal para cima do centro dos filhos.
+ * Desenho de uma parte da árvore (a principal ou uma ilha): uma linha por geração, casais lado a
+ * lado (blocos), irmãos juntos pela ordem família a família, e filhos centrados por baixo dos pais.
+ * Várias passagens alternadas puxam cada grupo de filhos para debaixo do ponto do casal e cada casal
+ * para cima do centro dos filhos. Usa as gerações e os pesos da árvore toda; decide só os x — os y
+ * vêm de fora, porque as linhas são comuns a todas as partes.
  */
-export async function layoutTree(persons: Person[], unions: Union[], mode: LayoutMode = DEFAULT_MODE): Promise<LayoutResult> {
-  const gen = generations(persons, unions);
+function layoutPart(
+  persons: Person[],
+  unions: Union[],
+  mode: LayoutMode,
+  gen: Map<string, number>,
+  kin: Map<string, number>,
+  detached: Set<string>,
+  globalParent: Map<string, Union>,
+) {
   const blocks = coupleBlocks(persons, unions);
   const blockGen = (b: string[]) => Math.max(...b.map((id) => gen.get(id) ?? 0));
   const rows = familyOrder(blocks, unions, blockGen);
   // quem está mais perto da raiz pesa mais quando nem todos os filhos cabem por baixo dos pais
-  const kin = kinshipDistance(persons, unions, gen);
   const weight = (id: string) => kinshipWeight(kin.get(id));
-  const detached = detachedInLaws(blocks, unions, kin);
   const chains = orderRows(rows, blocks, unions, detached); // filhos por baixo dos pais, casais e irmãos juntos
   const parentUnion = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
@@ -552,7 +597,7 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   // com vários cônjuges (3 ou mais no bloco), cada casamento tem o seu ponto do lado direito
   const sideDots = (bi: number) => vertical(bi) && blocks[bi].length > 2;
   // na vertical, quem tem pais na árvore fica em cima (a linha dos pais chega-lhe por cima)
-  blocks.forEach((b, bi) => vertical(bi) && !parentUnion.has(b[0]) && parentUnion.has(b[1]) && b.reverse());
+  blocks.forEach((b, bi) => vertical(bi) && !globalParent.has(b[0]) && globalParent.has(b[1]) && b.reverse());
   const where = new Map<string, { block: number; index: number }>();
   blocks.forEach((b, bi) => b.forEach((id, i) => where.set(id, { block: bi, index: i })));
   const pOff = (bi: number, i: number) =>
@@ -741,15 +786,146 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   }
   place();
 
-  // ---------- posições verticais: cada linha tem a altura da sua unidade mais alta ----------
-  const rowY: number[] = [];
+  // ---------- resultado: as alturas e extensões de cada linha, e quem escreve as posições ----------
+  const rowGen = rows.map(([g]) => g);
+  const rowHeights = new Map<number, number>();
+  const extents = new Map<number, [number, number]>();
   unitRows.forEach((row, k) => {
-    const prevH = k === 0 ? 0 : Math.max(PERSON_H, ...unitRows[k - 1].map((un) => un.h));
-    rowY.push(k === 0 ? 0 : rowY[k - 1] + prevH + ROW_GAP);
+    if (!row.length) return;
+    rowHeights.set(rowGen[k], Math.max(PERSON_H, ...row.map((un) => un.h)));
+    extents.set(rowGen[k], [Math.min(...row.map((un) => x.get(un)!)), Math.max(...row.map((un) => x.get(un)! + un.w))]);
   });
   const rowOfUnit = new Map<Unit, number>();
   unitRows.forEach((row, k) => row.forEach((un) => rowOfUnit.set(un, k)));
-  const blockY = (bi: number) => rowY[rowOfUnit.get(unitOf.get(bi)!)!] + unitOf.get(bi)!.off.get(bi)!.dy;
+  const unionById = new Map(unions.map((u) => [u.id, u]));
+
+  /** Escreve as posições desta parte, deslocada de dx, com a altura de cada geração (rowY). */
+  const render = (out: LayoutResult, dx: number, rowY: Map<number, number>, prefix: string) => {
+    const bx = (bi: number) => blockX(bi) + dx;
+    const blockY = (bi: number) => rowY.get(rowGen[rowOfUnit.get(unitOf.get(bi)!)!])! + unitOf.get(bi)!.off.get(bi)!.dy;
+    blocks.forEach((b, bi) =>
+      b.forEach((id, i) => out.persons.set(id, { x: bx(bi) + pOff(bi, i).dx, y: blockY(bi) + pOff(bi, i).dy })),
+    );
+    for (const u of unions) {
+      if (unionLocalX.has(u.id)) {
+        const bi = unionBlock.get(u.id)!;
+        out.unions.set(u.id, { x: unionX(u) + dx - UNION_SIZE / 2, y: blockY(bi) + unionLocalY.get(u.id)! - UNION_SIZE / 2 });
+        out.unionFloor.set(u.id, blockY(bi) + bH(bi) + 8);
+        if (vertical(bi) && u.partnerA && u.partnerB) (sideDots(bi) ? out.sideUnions : out.verticalUnions).add(u.id);
+      } else if (u.children.some((c) => where.has(c))) {
+        // irmãos sem pais conhecidos: ponto por cima do grupo
+        const kids = u.children.filter((c) => where.has(c)).map((c) => out.persons.get(c)!);
+        const cx = (Math.min(...kids.map((k) => k.x)) + Math.max(...kids.map((k) => k.x)) + PERSON_W) / 2;
+        out.unions.set(u.id, { x: cx - UNION_SIZE / 2, y: Math.min(...kids.map((k) => k.y)) - ROW_GAP / 2 });
+      }
+    }
+    blocks.forEach((b, bi) => {
+      if (vertical(bi)) {
+        out.frames.push({ id: `f${prefix}${bi}`, x: bx(bi) - 8, y: blockY(bi) - 8, w: PERSON_W + 16, h: bH(bi) + 16 });
+        // quem não está em cima e tem pais na árvore recebe a linha pela esquerda (não atravessa os cartões de cima)
+        b.forEach((id, i) => i > 0 && globalParent.has(id) && out.stacked.set(id, bx(bi) - 16));
+      }
+      const un = unitOf.get(bi)!;
+      if (un.blocks.length > 1)
+        // coluna de irmãos: a linha desce pelo recuo e entra em cada cartão pela esquerda
+        for (const id of b) if (globalParent.has(id) && !out.stacked.has(id)) out.stacked.set(id, x.get(un)! + dx + STACK_INDENT / 2);
+    });
+  };
+  return {
+    rowHeights,
+    extents,
+    render,
+    personX: (id: string) => centerOf(id),
+    unionPointX: (id: string) => (unionLocalX.has(id) ? unionX(unionById.get(id)!) : 0),
+  };
+}
+
+/**
+ * Layout da árvore. A árvore principal é desenhada primeiro; cada ilha (família que só se liga à
+ * árvore por quem cedeu) é desenhada à parte, com os pais por cima dos filhos, e encaixada inteira no
+ * espaço livre ao lado da árvore — do lado e o mais perto possível de quem a liga, sem tapar nada.
+ */
+export async function layoutTree(persons: Person[], unions: Union[], mode: LayoutMode = DEFAULT_MODE): Promise<LayoutResult> {
+  const gen = generations(persons, unions);
+  const kin = kinshipDistance(persons, unions, gen);
+  const detached = detachedInLaws(coupleBlocks(persons, unions), unions, kin);
+  const { island, links } = islandsOf(persons, unions, detached, kin);
+  const globalParent = new Map<string, Union>();
+  for (const u of unions) for (const c of u.children) globalParent.set(c, u);
+  const islandOf = (u: Union) => {
+    const ps = [u.partnerA, u.partnerB].filter((p): p is string => !!p);
+    return ps.length ? ps.map((p) => island.get(p)).find((i) => i !== undefined) : island.get(u.children[0]);
+  };
+
+  const main = layoutPart(
+    persons.filter((p) => !island.has(p.id)),
+    unions.filter((u) => islandOf(u) === undefined),
+    mode,
+    gen,
+    kin,
+    detached,
+    globalParent,
+  );
+  type Part = ReturnType<typeof layoutPart>;
+  const placed: { part: Part; dx: number; prefix: string }[] = [{ part: main, dx: 0, prefix: "" }];
+
+  // ilhas: encaixadas uma a uma; de cada vez, a que fica mais perto de quem a liga (somando as linhas)
+  const parts = new Map<number, Part>();
+  for (const i of new Set(island.values()))
+    parts.set(
+      i,
+      layoutPart(
+        persons.filter((p) => island.get(p.id) === i),
+        unions.filter((u) => islandOf(u) === i).map((u) => ({ ...u, children: u.children.filter((c) => island.get(c) === i) })),
+        mode,
+        gen,
+        kin,
+        detached,
+        globalParent,
+      ),
+    );
+  const left = new Map<number, number>();
+  const right = new Map<number, number>();
+  for (const [g, [a, b]] of main.extents) {
+    left.set(g, a);
+    right.set(g, b);
+  }
+  const fit = (i: number, side: -1 | 1) => {
+    const part = parts.get(i)!;
+    // o mais perto possível da árvore sem tapar nada em nenhuma das linhas da ilha
+    let dx = side < 0 ? Infinity : -Infinity;
+    for (const [g, [a, b]] of part.extents) {
+      const edge = (side < 0 ? left : right).get(g);
+      if (edge !== undefined) dx = side < 0 ? Math.min(dx, edge - BLOCK_GAP - b) : Math.max(dx, edge + BLOCK_GAP - a);
+    }
+    if (!Number.isFinite(dx)) dx = 0;
+    const cost = links
+      .get(i)!
+      .reduce((acc, m) => acc + Math.abs(part.unionPointX(globalParent.get(m)!.id) + dx - main.personX(m)), 0);
+    return { dx, cost };
+  };
+  const todo = new Set(parts.keys());
+  while (todo.size) {
+    let best: { i: number; side: -1 | 1; dx: number; cost: number } | undefined;
+    for (const i of todo)
+      for (const side of [-1, 1] as const) {
+        const f = fit(i, side);
+        if (!best || f.cost < best.cost) best = { i, side, ...f };
+      }
+    const { i, side, dx } = best!;
+    for (const [g, [a, b]] of parts.get(i)!.extents)
+      if (side < 0) left.set(g, Math.min(left.get(g) ?? Infinity, a + dx));
+      else right.set(g, Math.max(right.get(g) ?? -Infinity, b + dx));
+    placed.push({ part: parts.get(i)!, dx, prefix: `i${placed.length}-` });
+    todo.delete(i);
+  }
+
+  // ---------- posições verticais: cada linha tem a altura da sua unidade mais alta (em todas as partes) ----------
+  const heights = new Map<number, number>();
+  for (const { part } of placed) for (const [g, h] of part.rowHeights) heights.set(g, Math.max(heights.get(g) ?? 0, h));
+  const gens = [...heights.keys()].sort((a, b) => a - b);
+  const rowY = new Map<number, number>();
+  gens.forEach((g, k) => rowY.set(g, k === 0 ? 0 : rowY.get(gens[k - 1])! + Math.max(PERSON_H, heights.get(gens[k - 1])!) + ROW_GAP));
 
   const out: LayoutResult = {
     persons: new Map(),
@@ -761,33 +937,7 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
     unionFloor: new Map(),
     stacked: new Map(),
   };
-  blocks.forEach((b, bi) =>
-    b.forEach((id, i) => out.persons.set(id, { x: blockX(bi) + pOff(bi, i).dx, y: blockY(bi) + pOff(bi, i).dy })),
-  );
-  for (const u of unions) {
-    if (unionLocalX.has(u.id)) {
-      const bi = unionBlock.get(u.id)!;
-      out.unions.set(u.id, { x: unionX(u) - UNION_SIZE / 2, y: blockY(bi) + unionLocalY.get(u.id)! - UNION_SIZE / 2 });
-      out.unionFloor.set(u.id, blockY(bi) + bH(bi) + 8);
-      if (vertical(bi) && u.partnerA && u.partnerB) (sideDots(bi) ? out.sideUnions : out.verticalUnions).add(u.id);
-    } else if (u.children.some((c) => where.has(c))) {
-      // irmãos sem pais conhecidos: ponto por cima do grupo
-      const kids = u.children.filter((c) => out.persons.has(c)).map((c) => out.persons.get(c)!);
-      const cx = (Math.min(...kids.map((k) => k.x)) + Math.max(...kids.map((k) => k.x)) + PERSON_W) / 2;
-      out.unions.set(u.id, { x: cx - UNION_SIZE / 2, y: Math.min(...kids.map((k) => k.y)) - ROW_GAP / 2 });
-    }
-  }
-  blocks.forEach((b, bi) => {
-    if (vertical(bi)) {
-      out.frames.push({ id: `f${bi}`, x: blockX(bi) - 8, y: blockY(bi) - 8, w: PERSON_W + 16, h: bH(bi) + 16 });
-      // quem não está em cima e tem pais na árvore recebe a linha pela esquerda (não atravessa os cartões de cima)
-      b.forEach((id, i) => i > 0 && parentUnion.has(id) && out.stacked.set(id, blockX(bi) - 16));
-    }
-    const un = unitOf.get(bi)!;
-    if (un.blocks.length > 1)
-      // coluna de irmãos: a linha desce pelo recuo e entra em cada cartão pela esquerda
-      for (const id of b) if (parentUnion.has(id) && !out.stacked.has(id)) out.stacked.set(id, x.get(un)! + STACK_INDENT / 2);
-  });
+  for (const { part, dx, prefix } of placed) part.render(out, dx, rowY, prefix);
   assignBusLanes(unions, out);
   return out;
 }
