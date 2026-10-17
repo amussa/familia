@@ -1,4 +1,4 @@
-import { fullName, lifeSpan, nameWithNickname, shortName, type Person, type Relation, type TreeGraph } from "@familia/shared";
+import { fullName, lifeSpan, nameWithNickname, shortName, type AuditAction, type Person, type Relation, type TreeGraph } from "@familia/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Camera, ChevronDown, History, MapPin, Minimize2, MoreHorizontal, Pencil, Pin, Plus, Sparkles, Star, StarOff, Trash2, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -44,6 +44,10 @@ export function PersonPanel({
   const history = useQuery({ queryKey: ["history", person.id], queryFn: () => api.personHistory(person.id) });
   // o histórico vem do mais recente para o mais antigo: a criação é o último registo
   const created = history.data?.filter((e) => e.action === "person.create" && e.personId === person.id).at(-1);
+  // quem mexeu nos dados, na foto ou nos factos desta pessoa, do mais recente para o mais antigo (cada um uma vez)
+  const edits = history.data?.filter((e) => e.personId === person.id && UPDATE_ACTIONS.has(e.action)) ?? [];
+  const updaters = [...new Map(edits.map((e) => [e.userId ?? e.userName, e.userName.replace(/\s+/g, " ")])).values()];
+  const genderEnding = person.gender === "male" ? "o" : person.gender === "female" ? "a" : "o/a";
 
   const update = useGraphMutation(treeId, (v: Parameters<typeof api.updatePerson>[1]) => api.updatePerson(person.id, v));
   const photo = useGraphMutation(treeId, (f: File) => api.uploadPhoto(person.id, f));
@@ -122,7 +126,12 @@ export function PersonPanel({
             <p className="text-sm text-muted">{lifeSpan(person)}</p>
             {created && (
               <p className="text-xs text-muted/90 mt-1">
-                {person.gender === "male" ? "Adicionado" : person.gender === "female" ? "Adicionada" : "Adicionado/a"} por {created.userName.replace(/\s+/g, " ")} · {formatWhen(created.createdAt)}
+                Adicionad{genderEnding} por {created.userName.replace(/\s+/g, " ")} · {formatWhen(created.createdAt)}
+              </p>
+            )}
+            {updaters.length > 0 && (
+              <p className="text-xs text-muted/90 mt-0.5">
+                Actualizad{genderEnding} por {listNames(updaters)} · {formatWhen(edits[0].createdAt)}
               </p>
             )}
           </div>
@@ -263,6 +272,15 @@ export function PersonPanel({
       </div>
     </aside>
   );
+}
+
+/** alterações ao registo da própria pessoa (as ligações a outras pessoas ficam no histórico) */
+const UPDATE_ACTIONS = new Set<AuditAction>(["person.update", "person.photo", "person.photo.delete", "fact.add", "fact.delete"]);
+
+/** "Ana", "Ana e Rui", "Ana, Rui e Eva", "Ana, Rui, Eva e mais 2" */
+function listNames(names: string[], max = 3) {
+  if (names.length > max) return `${names.slice(0, max).join(", ")} e mais ${names.length - max}`;
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names.at(-1)}` : names[0];
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
