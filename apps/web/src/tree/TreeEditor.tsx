@@ -10,7 +10,7 @@ import {
   type Edge,
   type Node,
 } from "@xyflow/react";
-import { LocateFixed, Search, Sparkles, UserPlus, Waypoints, X } from "lucide-react";
+import { LoaderCircle, LocateFixed, Search, Sparkles, UserPlus, Waypoints, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
@@ -37,6 +37,9 @@ interface EditorProps {
   kinshipOpen: boolean;
   onKinship: (open: boolean) => void;
 }
+
+/** Espera que o browser pinte o que já está pedido (o aviso de "a desenhar"). */
+const afterPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
 export function TreeEditor(props: EditorProps) {
   return (
@@ -67,6 +70,10 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
   // ao mudar de formato: pessoa de referência e onde estava no ecrã, para a vista não "saltar"
   const keepInView = useRef<{ id: string; sx: number; sy: number } | null>(null);
   const prevFormat = useRef(format);
+  // a calcular o desenho da árvore (segundos em árvores grandes, por exemplo ao mudar de formato);
+  // o aviso só aparece quando o último desenho demorou (ou, da primeira vez, numa árvore grande)
+  const [busy, setBusy] = useState(false);
+  const layoutMs = useRef<number | null>(null);
   // Laços: as duas pessoas escolhidas (ficam para a próxima vez) e o caminho mostrado na árvore
   const [kin, setKin] = useState<KinshipPick>({ a: null, b: null, blood: false });
   const [kinShown, setKinShown] = useState(false);
@@ -109,7 +116,14 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
         keepInView.current = { id: anchor.id, sx: (anchor.position.x + PERSON_W / 2) * zoom + vx, sy: (anchor.position.y + PERSON_H / 2) * zoom + vy };
     }
     prevFormat.current = format;
-    layoutTree(graph.persons, graph.unions, FORMATS[format].mode).then((pos) => {
+    const slow = layoutMs.current === null ? graph.persons.length > 80 : layoutMs.current > 250;
+    if (slow) setBusy(true);
+    // o cálculo ocupa a página enquanto corre: primeiro deixa o browser mostrar o aviso
+    (slow ? afterPaint() : Promise.resolve()).then(async () => {
+      if (cancelled) return;
+      const started = performance.now();
+      const pos = await layoutTree(graph.persons, graph.unions, FORMATS[format].mode);
+      layoutMs.current = performance.now() - started;
       if (cancelled) return;
       const linked = new Set(graph.unions.flatMap((u) => [u.partnerA, u.partnerB, ...u.children]));
       setNodes([
@@ -166,6 +180,7 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
           })),
         ]),
       );
+      setBusy(false);
     });
     return () => {
       cancelled = true;
@@ -319,6 +334,14 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
           </div>
         )}
 
+
+        {busy && (
+          <div className="absolute inset-0 z-20 grid place-items-center pointer-events-none">
+            <div role="status" className="flex items-center gap-2 rounded-full bg-card border border-line shadow-lg px-4 py-2.5 text-sm">
+              <LoaderCircle size={18} className="animate-spin text-brand" />A desenhar a árvore…
+            </div>
+          </div>
+        )}
 
         {graph.persons.length > 0 && canEdit && !selected && !path && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
