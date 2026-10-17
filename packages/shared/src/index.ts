@@ -226,7 +226,7 @@ export interface AuditEntry {
   createdAt: string;
 }
 
-/** Quem contribuiu para a árvore num período. Só vem quem fez alterações (nunca zeros). */
+/** Quem contribuiu para a árvore (desde o início). Só vem quem fez alterações (nunca zeros). */
 export interface Contributor {
   userId: string | null;
   userName: string;

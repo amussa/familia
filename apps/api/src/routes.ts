@@ -758,7 +758,7 @@ export const api = new Hono<AppEnv>()
     return c.json(rows.map(toEntry) satisfies AuditEntry[]);
   })
 
-  /** Quem contribui: alterações às pessoas da árvore por membro, desde o início. */
+  /** Contribuições: alterações às pessoas da árvore por membro, desde o início. */
   .get("/trees/:id/contributors", async (c) => {
     const treeId = c.req.param("id");
     await requireRole(c.var.user.id, treeId, "viewer");

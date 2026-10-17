@@ -474,7 +474,7 @@ function MembersDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => vo
   );
 }
 
-/** Actividade da árvore: as alterações recentes e quem tem contribuído. */
+/** Actividade da árvore: as alterações recentes e o agradecimento a quem tem construído a árvore. */
 function ActivityDialog({ treeId, canEdit, onClose }: { treeId: string; canEdit: boolean; onClose: () => void }) {
   const [tab, setTab] = useState<"recent" | "contributors">("recent");
   return (
@@ -485,7 +485,7 @@ function ActivityDialog({ treeId, canEdit, onClose }: { treeId: string; canEdit:
           onChange={setTab}
           options={[
             { value: "recent", label: "Recentes" },
-            { value: "contributors", label: "Quem contribui" },
+            { value: "contributors", label: "Contribuições" },
           ]}
         />
       </div>
