@@ -56,6 +56,8 @@ body,
 }
 #root {
   height: 100dvh;
+  /* altura real, ver lib/viewport.ts */
+  height: var(--app-height, 100dvh);
 }
 body {
   overscroll-behavior: none;
