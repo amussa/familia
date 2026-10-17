@@ -497,6 +497,10 @@ function SearchBox({ graph, onPick, onLocateRoot }: { graph: TreeGraph; onPick: 
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const results = q ? searchPersons(graph.persons, q).slice(0, 8) : [];
+  // quantas pessoas tem a árvore, sem ocupar mais espaço no ecrã (no telemóvel, mais curto para caber)
+  const isMobile = useIsMobile();
+  const n = graph.persons.length.toLocaleString("pt-PT");
+  const placeholder = graph.persons.length < 2 ? "Procurar…" : isMobile ? `Procurar · ${n} pessoas` : `Procurar entre ${n} pessoas…`;
   return (
     <div className="flex gap-2 flex-1 min-w-0 max-w-[340px]">
       <div className="relative flex-1">
@@ -515,8 +519,8 @@ function SearchBox({ graph, onPick, onLocateRoot }: { graph: TreeGraph; onPick: 
               setOpen(false);
             }
           }}
-          placeholder="Procurar…"
-          className="pl-9 shadow-sm"
+          placeholder={placeholder}
+          className="pl-9 shadow-sm text-ellipsis"
         />
         {open && results.length > 0 && (
           <ul className="absolute mt-1 w-full bg-card border border-line rounded-xl shadow-lg py-1 max-h-80 overflow-y-auto">
