@@ -30,6 +30,7 @@ import { kinship, pathHighlight } from "../lib/kinship";
 import { useIsMobile } from "../lib/useIsMobile";
 import { setPreference, usePreference } from "../lib/preferences";
 import { useSession } from "../lib/auth";
+import { AppTip, useAppTip } from "../components/AppTips";
 
 interface EditorProps {
   graph: TreeGraph;
@@ -63,6 +64,8 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
   const [describeFor, setDescribeFor] = useState<string | null>(null);
   const describe = canEdit && graph.aiEnabled ? (id: string) => () => setDescribeFor(id) : () => undefined;
   const isMobile = useIsMobile();
+  // por baixo da árvore: sugerir instalar a app (telemóvel) ou ativar as notificações
+  const { tip, dismiss: dismissTip } = useAppTip(isMobile);
   // primeiro o resumo compacto; os detalhes abrem a pedido, ou logo se o painel estiver fixado (desktop)
   const [details, setDetails] = useState(false);
   const pinned = usePreference("panelPinned") ?? false;
@@ -355,7 +358,9 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
           </div>
         )}
 
-        {graph.persons.length > 0 && canEdit && !selected && !path && (
+        {graph.persons.length > 0 && tip && !selected && !path && <AppTip tip={tip} onDismiss={dismissTip} />}
+
+        {graph.persons.length > 0 && canEdit && !selected && !path && !tip && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
             <div className="text-xs text-muted bg-card/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
               {isMobile ? "Toque" : "Clique"} numa pessoa para adicionar familiares

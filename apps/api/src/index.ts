@@ -31,7 +31,17 @@ const webDir = process.env.WEB_DIR;
 if (webDir && existsSync(webDir)) {
   const indexHtml = await readFile(path.join(webDir, "index.html"), "utf8");
   app.use("/assets/*", serveStatic({ root: webDir, onFound: (_p, c) => c.header("Cache-Control", "public, max-age=31536000, immutable") }));
-  app.use("*", serveStatic({ root: webDir }));
+  // o service worker e o manifesto têm de chegar sempre atualizados (o Cloudflare guardaria 4 horas)
+  const fresh = (p: string) => p.endsWith("/sw.js") || p.endsWith(".webmanifest");
+  app.use(
+    "*",
+    serveStatic({
+      root: webDir,
+      onFound: (p, c) => {
+        if (fresh(p)) c.header("Cache-Control", "no-cache");
+      },
+    }),
+  );
   app.get("*", (c) => (c.req.path.startsWith("/api/") ? c.json({ error: "Não encontrado" }, 404) : c.html(indexHtml)));
 }
 

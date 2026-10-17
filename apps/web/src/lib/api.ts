@@ -40,6 +40,12 @@ export const api = {
   preferences: () => req<Preferences>("GET", "/me/preferences"),
   updatePreferences: (p: Preferences) => req<Preferences>("PATCH", "/me/preferences", p),
 
+  // notificações de atividade (por dispositivo)
+  pushKey: () => req<{ publicKey: string | null }>("GET", "/push/key"),
+  pushSubscribe: (s: PushSubscriptionJSON) => req("POST", "/push/subscribe", s),
+  pushUnsubscribe: (endpoint: string) => req("POST", "/push/unsubscribe", { endpoint }),
+  pushTest: (endpoint: string) => req<{ ok: boolean }>("POST", "/push/test", { endpoint }),
+
   trees: () => req<TreeSummary[]>("GET", "/trees"),
   createTree: (name: string) => req<TreeSummary>("POST", "/trees", { name }),
   renameTree: (id: string, name: string) => req("PATCH", `/trees/${id}`, { name }),

@@ -1,12 +1,5 @@
-import { FACT_LABELS, type AuditEntry, type Relation } from "@familia/shared";
+import { activityText, FACT_LABELS, RELATION_LABEL, type AuditEntry } from "@familia/shared";
 import { formatDate } from "./dates";
-
-const relationLabel: Record<Relation, string> = {
-  parent: "pai/mãe",
-  child: "filho/a",
-  partner: "cônjuge",
-  sibling: "irmão/irmã",
-};
 
 const fieldLabel: Record<string, string> = {
   firstName: "Nome",
@@ -20,7 +13,6 @@ const fieldLabel: Record<string, string> = {
   notes: "Outras informações",
 };
 
-const roleLabel: Record<string, string> = { owner: "dono", editor: "pode editar", viewer: "só ver" };
 const genderLabel: Record<string, string> = { male: "homem", female: "mulher", unknown: "—" };
 
 function value(field: string, v: unknown) {
@@ -33,65 +25,25 @@ function value(field: string, v: unknown) {
 
 /** Frase do histórico (sem o autor) e linhas de detalhe com os valores antes → depois. */
 export function describe(e: AuditEntry): { text: string; details: string[] } {
-  const m = e.meta;
-  const who = m.personName ?? "uma pessoa";
-  const other = m.relatedName ?? "outra pessoa";
-  const rel = m.relation ? relationLabel[m.relation] : "";
-  const changes = Object.entries(m.changes ?? {});
+  return { text: activityText(e), details: details(e) };
+}
 
+function details(e: AuditEntry): string[] {
+  const m = e.meta;
   switch (e.action) {
-    case "tree.create":
-      return { text: `criou a árvore «${m.name}»`, details: [] };
-    case "tree.rename":
-      return { text: `mudou o nome da árvore de «${m.from}» para «${m.to}»`, details: [] };
-    case "person.create":
-      return { text: m.relation ? `adicionou ${who} como ${rel} de ${other}` : `adicionou ${who}`, details: [] };
-    case "relation.add":
-      return { text: `ligou ${who} como ${rel} de ${other}`, details: [] };
     case "person.update":
-      return {
-        text: `editou ${who}`,
-        details: changes.map(([f, [a, b]]) => `${fieldLabel[f] ?? f}: ${value(f, a)} → ${value(f, b)}`),
-      };
-    case "person.delete":
-      return { text: `apagou ${who}`, details: [] };
-    case "person.photo":
-      return { text: `mudou a foto de ${who}`, details: [] };
-    case "person.photo.delete":
-      return { text: `removeu a foto de ${who}`, details: [] };
-    case "person.root.remove":
-      return { text: `tirou ${who} de pessoa principal`, details: [] };
-    case "person.root":
-      return { text: `definiu ${who} como pessoa principal`, details: [] };
-    case "relation.remove.parents":
-      return { text: `desligou ${who} dos pais${m.parents?.length ? ` (${m.parents.join(" e ")})` : ""}`, details: [] };
-    case "relation.remove.partner":
-      return { text: `removeu a ligação de cônjuges entre ${who} e ${other}`, details: [] };
-    case "relation.remove":
-      return { text: `removeu a relação: ${who} como ${rel} de ${other}`, details: [] };
+      return Object.entries(m.changes ?? {}).map(([f, [a, b]]) => `${fieldLabel[f] ?? f}: ${value(f, a)} → ${value(f, b)}`);
     case "relation.change":
-      return {
-        text: `corrigiu a relação de ${who} com ${other}`,
-        details: [`${rel} → ${m.newRelation ? relationLabel[m.newRelation] : "?"}`],
-      };
+      return [`${m.relation ? RELATION_LABEL[m.relation] : ""} → ${m.newRelation ? RELATION_LABEL[m.newRelation] : "?"}`];
     case "describe.apply":
-      return { text: `descreveu a família de ${who}`, details: m.note ? [`«${m.note.replace(/@\[([^\]]+)\]\([^)]+\)/g, "@$1")}»`] : [] };
+      return m.note ? [`«${m.note.replace(/@\[([^\]]+)\]\([^)]+\)/g, "@$1")}»`] : [];
     case "fact.add":
     case "fact.delete": {
       const f = m.fact;
-      const what = f ? `${FACT_LABELS[f.kind]}: ${f.text}${f.period || f.place ? ` (${[f.period, f.place].filter(Boolean).join(", ")})` : ""}` : "";
-      return { text: `${e.action === "fact.add" ? "acrescentou" : "apagou"} um facto sobre ${who}`, details: what ? [what] : [] };
+      return f ? [`${FACT_LABELS[f.kind]}: ${f.text}${f.period || f.place ? ` (${[f.period, f.place].filter(Boolean).join(", ")})` : ""}`] : [];
     }
-    case "member.join":
-      return { text: `juntou-se à árvore (${roleLabel[m.role ?? ""] ?? m.role})`, details: [] };
-    case "member.password_link":
-      return { text: `criou um link de senha nova para ${m.memberName}`, details: [] };
-    case "member.remove":
-      return { text: `removeu ${m.memberName} da árvore`, details: [] };
-    case "invite.create":
-      return { text: `criou um convite (${roleLabel[m.role ?? ""] ?? m.role})`, details: [] };
     default:
-      return { text: e.action, details: [] };
+      return [];
   }
 }
 

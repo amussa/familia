@@ -32,6 +32,13 @@ APP_PORT=18090
 ENV
 fi
 sudo docker compose up -d --build --remove-orphans
+# chaves das notificações (Web Push): geradas uma vez, no servidor, direto para o .env
+if ! grep -q '^VAPID_PRIVATE_KEY=' .env; then
+  echo "  a gerar chaves das notificações"
+  sudo docker compose run --rm --no-deps -T app node -e \
+    "const k=require('web-push').generateVAPIDKeys();console.log('VAPID_PUBLIC_KEY='+k.publicKey+'\\nVAPID_PRIVATE_KEY='+k.privateKey)" >> .env
+  sudo docker compose up -d
+fi
 sudo docker image prune -f >/dev/null
 sleep 3
 sudo docker compose ps

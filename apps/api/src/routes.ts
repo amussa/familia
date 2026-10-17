@@ -5,6 +5,7 @@ import {
   joinLinkInput,
   personPatch,
   preferencesInput,
+  pushSubscriptionInput,
   type Preferences,
   RELATIONS,
   applyPlanInput,
@@ -49,6 +50,7 @@ import {
 } from "./db/schema";
 import { env } from "./env";
 import { aiEnabled, checkRate, interpret, MODEL } from "./ai";
+import { pushPublicKey, removeSubscription, saveSubscription, sendTest } from "./push";
 import { applyRelation, badRequest, cleanupUnions, loadGraph, relationExists, removeRelation } from "./graph";
 
 function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
@@ -123,6 +125,25 @@ export const api = new Hono<AppEnv>()
       })
       .returning({ data: userPreferences.data });
     return c.json<Preferences>(row.data);
+  })
+
+  // ---------- Notificações (por browser/telemóvel) ----------
+  .get("/push/key", (c) => c.json({ publicKey: pushPublicKey() }))
+
+  .post("/push/subscribe", async (c) => {
+    await saveSubscription(c.var.user.id, parse(pushSubscriptionInput, await c.req.json()));
+    return c.json({ ok: true });
+  })
+
+  .post("/push/unsubscribe", async (c) => {
+    const { endpoint } = parse(z.object({ endpoint: z.string().max(2000) }), await c.req.json());
+    await removeSubscription(c.var.user.id, endpoint);
+    return c.json({ ok: true });
+  })
+
+  .post("/push/test", async (c) => {
+    const { endpoint } = parse(z.object({ endpoint: z.string().max(2000) }), await c.req.json());
+    return c.json({ ok: await sendTest(c.var.user.id, endpoint) });
   })
 
   // ---------- Árvores ----------
@@ -417,7 +438,7 @@ export const api = new Hono<AppEnv>()
         ids.set(np.ref, p.id);
         inTree.add(p.id);
         created++;
-        await audit(tx, { treeId, user: c.var.user, action: "person.create", personId: p.id, meta: { personName: fullName(data), note } });
+        await audit(tx, { treeId, user: c.var.user, action: "person.create", personId: p.id, meta: { personName: fullName(data), note, ai: true } });
       }
       const resolve = (ref: string) => {
         const id = isNewRef(ref) ? ids.get(ref) : ref;
@@ -452,7 +473,7 @@ export const api = new Hono<AppEnv>()
           action: "relation.add",
           personId: step.existingId,
           relatedPersonId: step.personId,
-          meta: { relation: step.relation, personName: names[step.existingId], relatedName: names[step.personId], note },
+          meta: { relation: step.relation, personName: names[step.existingId], relatedName: names[step.personId], note, ai: true },
         });
       }
       let updated = 0;
@@ -471,7 +492,7 @@ export const api = new Hono<AppEnv>()
           user: c.var.user,
           action: "person.update",
           personId: id,
-          meta: { personName: fullName({ ...before, ...patch }), changes, note },
+          meta: { personName: fullName({ ...before, ...patch }), changes, note, ai: true },
         });
       }
       let factsAdded = 0;
@@ -494,7 +515,7 @@ export const api = new Hono<AppEnv>()
           user: c.var.user,
           action: "fact.add",
           personId: id,
-          meta: { personName: names[id], fact: { kind: f.kind, text: f.text, period: f.period, place: f.place }, note },
+          meta: { personName: names[id], fact: { kind: f.kind, text: f.text, period: f.period, place: f.place }, note, ai: true },
         });
       }
       await tx
@@ -507,7 +528,7 @@ export const api = new Hono<AppEnv>()
         user: c.var.user,
         action: "describe.apply",
         personId: input.personId,
-        meta: { personName: focusName, note: input.text.slice(0, 500) },
+        meta: { personName: focusName, note: input.text.slice(0, 500), ai: true },
       });
       return { created, linked, skipped, updated, facts: factsAdded };
     });

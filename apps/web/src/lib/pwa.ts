@@ -1,0 +1,146 @@
+import { useSyncExternalStore } from "react";
+import { api } from "./api";
+
+/** App instalada e aberta como app (ecrã principal, janela própria), não num separador do browser. */
+export const isStandalone = () =>
+  matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+
+/** iPhone/iPad: instala-se à mão (Partilhar → Adicionar ao ecrã principal) e só assim recebe notificações. */
+export const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+// estado partilhado (menu da conta e cartões): muda → avisa quem o está a mostrar
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+// ---------- instalar ----------
+
+type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
+let installPrompt: InstallPrompt | null = null;
+let justInstalled = false;
+
+// o Chrome (Android, computador) oferece a instalação uma vez, cedo: guarda-a para o botão "Instalar"
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e as InstallPrompt;
+  emit();
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  justInstalled = true;
+  emit();
+});
+
+export function useInstall() {
+  const prompt = useSyncExternalStore(subscribe, () => installPrompt);
+  const installed = useSyncExternalStore(subscribe, () => justInstalled || isStandalone());
+  const ios = isIOS();
+  return {
+    installed,
+    ios,
+    /** há forma de instalar: o botão do Chrome, ou as instruções no iPhone */
+    available: !installed && (!!prompt || ios),
+    /** abre a instalação do Chrome; false se não houver (no iPhone mostram-se instruções) */
+    install: async () => {
+      if (!installPrompt) return false;
+      const p = installPrompt;
+      installPrompt = null;
+      emit();
+      await p.prompt();
+      return (await p.userChoice).outcome === "accepted";
+    },
+  };
+}
+
+// ---------- notificações ----------
+
+/**
+ * on/off: ligadas ou não neste dispositivo; denied: bloqueadas nas definições do browser;
+ * needs-install: iPhone no Safari (só a app instalada as recebe); unsupported: browser sem notificações
+ * ou servidor sem chaves.
+ */
+export type PushState = "on" | "off" | "denied" | "needs-install" | "unsupported";
+let pushState: PushState | null = null;
+let serverKey: string | null | undefined;
+
+const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+async function subscription() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  return (await reg?.pushManager.getSubscription()) ?? null;
+}
+
+function setPushState(s: PushState) {
+  pushState = s;
+  emit();
+  return s;
+}
+
+/** Lê o estado deste dispositivo e volta a ligar a subscrição à conta com sessão iniciada. */
+export async function refreshPush() {
+  if (serverKey === undefined) serverKey = (await api.pushKey().catch(() => ({ publicKey: null }))).publicKey;
+  if (!serverKey) return setPushState("unsupported");
+  if (!supported()) return setPushState(isIOS() && !isStandalone() ? "needs-install" : "unsupported");
+  if (Notification.permission === "denied") return setPushState("denied");
+  const sub = Notification.permission === "granted" ? await subscription() : null;
+  // outra conta pode ter usado este telemóvel: a subscrição passa a ser de quem está agora
+  if (sub) await api.pushSubscribe(sub.toJSON()).catch(() => {});
+  return setPushState(sub ? "on" : "off");
+}
+
+/** Pede autorização (tem de ser num toque da pessoa) e subscreve este dispositivo. */
+export async function enablePush() {
+  if (!serverKey || !supported()) return refreshPush();
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return setPushState(permission === "denied" ? "denied" : "off");
+  const reg = await navigator.serviceWorker.ready;
+  const key = base64UrlToBytes(serverKey);
+  let sub = await reg.pushManager.getSubscription();
+  // subscrita com outra chave (o servidor mudou de chaves): refaz
+  if (sub && !sameKey(sub.options.applicationServerKey, key)) {
+    await sub.unsubscribe();
+    sub = null;
+  }
+  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  await api.pushSubscribe(sub.toJSON());
+  return setPushState("on");
+}
+
+/** Deixa de receber neste dispositivo (também ao sair da conta). */
+export async function disablePush() {
+  const sub = supported() ? await subscription() : null;
+  if (sub) {
+    await api.pushUnsubscribe(sub.endpoint).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
+  return setPushState(pushState === "on" ? "off" : (pushState ?? "off"));
+}
+
+/** Pede ao servidor uma notificação de teste para este dispositivo; true se foi enviada. */
+export async function sendTestPush() {
+  const sub = supported() ? await subscription() : null;
+  return !!sub && (await api.pushTest(sub.endpoint).catch(() => ({ ok: false }))).ok;
+}
+
+export function usePush() {
+  return useSyncExternalStore(subscribe, () => pushState);
+}
+
+function base64UrlToBytes(s: string) {
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "="));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+
+function sameKey(a: ArrayBuffer | null, b: Uint8Array) {
+  if (!a) return false;
+  const x = new Uint8Array(a);
+  return x.length === b.length && x.every((v, i) => v === b[i]);
+}
+
+/** Regista o service worker (notificações). */
+export function registerServiceWorker() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+}

@@ -1,6 +1,6 @@
 import { displayIdentifier, type TreeSummary } from "@familia/shared";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users, Waypoints } from "lucide-react";
+import { Bell, BellOff, BellRing, Check, Send, ChevronDown, Copy, Download, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users, Waypoints } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, ErrorText, Field, Input, Logo, Modal, Segmented, cx } from "../components/ui";
 import { api, whatsappUrl } from "../lib/api";
@@ -8,6 +8,8 @@ import { signOut, useSession } from "../lib/auth";
 import { getPreference, setPreference } from "../lib/preferences";
 import { HistoryList } from "../components/History";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { InstallHelp } from "../components/AppTips";
+import { disablePush, enablePush, refreshPush, sendTestPush, useInstall, usePush } from "../lib/pwa";
 import { FormatToggle, useFormat } from "../tree/format";
 import { TreeEditor } from "../tree/TreeEditor";
 
@@ -15,9 +17,13 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const qc = useQueryClient();
   // atualiza de vez em quando (ex.: pedidos de senha nova para o dono)
   const trees = useQuery({ queryKey: ["trees"], queryFn: api.trees, refetchInterval: 60_000 });
-  const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? getPreference("lastTreeId") ?? null);
+  // aberta por uma notificação (/?arvore=<id>&actividade): essa árvore, com a atividade à vista
+  const [opened] = useState(() => new URLSearchParams(window.location.search));
+  const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? opened.get("arvore") ?? getPreference("lastTreeId") ?? null);
   // diálogo Família aberto num dos separadores
-  const [share, setShare] = useState<"members" | "activity" | null>(null);
+  const [share, setShare] = useState<"members" | "activity" | null>(opened.has("actividade") ? "activity" : null);
+  // notificações neste dispositivo: estado atual, ligado à conta com sessão iniciada
+  useEffect(() => void refreshPush(), []);
   const [format, setFormat] = useFormat();
   const [showRename, setShowRename] = useState(false);
   const [kinship, setKinship] = useState(false);
@@ -44,7 +50,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   useEffect(() => {
     if (!treeId) return;
     setPreference("lastTreeId", treeId);
-    if (window.location.pathname !== "/") window.history.replaceState(null, "", "/");
+    if (window.location.pathname !== "/" || window.location.search) window.history.replaceState(null, "", "/");
   }, [treeId]);
 
   const graph = useQuery({
@@ -239,6 +245,11 @@ function UserMenu() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const menu = useMenuDismiss(open, setOpen);
+  const install = useInstall();
+  const push = usePush();
+  const [installHelp, setInstallHelp] = useState(false);
+  // notificação de teste: a enviar / resultado
+  const [test, setTest] = useState<"sending" | "sent" | "failed" | null>(null);
   const user = session.data?.user;
   const name = (user?.name ?? "").replace(/\s+/g, " ").trim();
   const initial = name.slice(0, 1).toUpperCase();
@@ -265,9 +276,65 @@ function UserMenu() {
             </span>
           </div>
           <div className="h-px bg-line my-1" />
+          {install.available && (
+            <button
+              onClick={async () => {
+                setOpen(false);
+                // no iPhone não há botão de instalar: mostra como fazer
+                if (!(await install.install())) setInstallHelp(true);
+              }}
+              className={menuItem}
+            >
+              <Download size={15} /> Instalar a app
+            </button>
+          )}
+          {push === "on" && (
+            <button onClick={() => disablePush()} className={menuItem} title="Tocar para desligar neste dispositivo">
+              <BellRing size={15} /> <span className="flex-1 text-left">Notificações ligadas</span>
+              <Check size={15} className="text-brand" />
+            </button>
+          )}
+          {push === "on" && (
+            <button
+              onClick={async () => {
+                setTest("sending");
+                setTest((await sendTestPush()) ? "sent" : "failed");
+                setTimeout(() => setTest(null), 4000);
+              }}
+              disabled={test === "sending"}
+              className={menuItem}
+            >
+              <Send size={15} />
+              {test === "sending" ? "A enviar…" : test === "sent" ? "Enviada: veja as notificações" : test === "failed" ? "Não foi possível enviar" : "Enviar notificação de teste"}
+            </button>
+          )}
+          {push === "off" && (
+            <button onClick={() => enablePush()} className={menuItem}>
+              <Bell size={15} /> Ativar notificações
+            </button>
+          )}
+          {push === "needs-install" && (
+            <button
+              onClick={() => {
+                setOpen(false);
+                setInstallHelp(true);
+              }}
+              className={menuItem}
+            >
+              <Bell size={15} /> <span className="flex-1 text-left">Notificações: instale a app</span>
+            </button>
+          )}
+          {push === "denied" && (
+            <div className="flex items-start gap-2 px-3 py-2.5 text-sm text-muted">
+              <BellOff size={15} className="mt-0.5 shrink-0" />
+              <span>Notificações bloqueadas. Pode ativá-las nas definições do browser.</span>
+            </div>
+          )}
           <button
             onClick={async () => {
               setOpen(false);
+              // este dispositivo deixa de receber as notificações desta conta
+              await disablePush();
               await signOut();
               qc.clear();
             }}
@@ -277,6 +344,7 @@ function UserMenu() {
           </button>
         </div>
       )}
+      {installHelp && <InstallHelp onClose={() => setInstallHelp(false)} />}
     </div>
   );
 }

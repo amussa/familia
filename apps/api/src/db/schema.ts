@@ -71,6 +71,23 @@ export const userPreferences = pgTable("user_preferences", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Notificações de atividade: uma subscrição por browser/telemóvel onde a pessoa as ativou. */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // endereço do serviço de notificações do browser (único por dispositivo)
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("push_user_idx").on(t.userId)],
+);
+
 // ---------- Árvores ----------
 
 export const roleEnum = pgEnum("role", ["owner", "editor", "viewer"]);

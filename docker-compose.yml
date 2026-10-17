@@ -28,6 +28,9 @@ services:
       APP_URL: ${APP_URL:-https://familia.app.co.mz}
       # descrição da família por IA (opcional: sem chave, a funcionalidade fica escondida)
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # notificações de atividade (Web Push); o deploy gera-as na primeira vez
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
     ports:
       # só localhost: o nginx do servidor faz de proxy com HTTPS
       - "127.0.0.1:${APP_PORT:-18090}:3000"

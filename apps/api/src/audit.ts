@@ -3,6 +3,7 @@ import { fullName } from "@familia/shared";
 import { inArray } from "drizzle-orm";
 import type { Db, Tx } from "./db";
 import { auditLog, persons } from "./db/schema";
+import { activityHappened } from "./push";
 
 type Executor = Db | Tx;
 
@@ -26,6 +27,8 @@ export async function audit(
     relatedPersonId: e.relatedPersonId ?? null,
     meta: e.meta ?? {},
   });
+  // os outros membros são avisados (as alterações de cada pessoa juntam-se numa notificação)
+  activityHappened(e.treeId, e.user.id, e.action, e.meta ?? {});
 }
 
 /** Nomes atuais das pessoas, para guardar no histórico (continua legível se forem apagadas). */

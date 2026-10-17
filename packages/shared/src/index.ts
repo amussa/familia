@@ -210,10 +210,84 @@ export interface AuditEntry {
     fact?: { kind: FactKind; text: string; period: string | null; place: string | null };
     /** registo reconstruído depois do facto (antes de o histórico existir) */
     backfilled?: boolean;
+    /** alteração aplicada pela descrição por IA (não gera notificações) */
+    ai?: boolean;
     note?: string;
   };
   createdAt: string;
 }
+
+export const RELATION_LABEL: Record<Relation, string> = {
+  parent: "pai/mãe",
+  child: "filho/a",
+  partner: "cônjuge",
+  sibling: "irmão/irmã",
+};
+export const ROLE_LABEL: Record<Role, string> = { owner: "dono", editor: "pode editar", viewer: "só ver" };
+
+/** Frase da atividade, sem o autor: "adicionou Maria Momade". No histórico e nas notificações. */
+export function activityText(e: Pick<AuditEntry, "action" | "meta">): string {
+  const m = e.meta;
+  const who = m.personName ?? "uma pessoa";
+  const other = m.relatedName ?? "outra pessoa";
+  const rel = m.relation ? RELATION_LABEL[m.relation] : "";
+  const role = m.role ? ROLE_LABEL[m.role] : "";
+  switch (e.action) {
+    case "tree.create":
+      return `criou a árvore «${m.name}»`;
+    case "tree.rename":
+      return `mudou o nome da árvore de «${m.from}» para «${m.to}»`;
+    case "person.create":
+      return m.relation ? `adicionou ${who} como ${rel} de ${other}` : `adicionou ${who}`;
+    case "relation.add":
+      return `ligou ${who} como ${rel} de ${other}`;
+    case "person.update":
+      return `editou ${who}`;
+    case "person.delete":
+      return `apagou ${who}`;
+    case "person.photo":
+      return `mudou a foto de ${who}`;
+    case "person.photo.delete":
+      return `removeu a foto de ${who}`;
+    case "person.root.remove":
+      return `tirou ${who} de pessoa principal`;
+    case "person.root":
+      return `definiu ${who} como pessoa principal`;
+    case "relation.remove.parents":
+      return `desligou ${who} dos pais${m.parents?.length ? ` (${m.parents.join(" e ")})` : ""}`;
+    case "relation.remove.partner":
+      return `removeu a ligação de cônjuges entre ${who} e ${other}`;
+    case "relation.remove":
+      return `removeu a relação: ${who} como ${rel} de ${other}`;
+    case "relation.change":
+      return `corrigiu a relação de ${who} com ${other}`;
+    case "describe.apply":
+      return `descreveu a família de ${who}`;
+    case "fact.add":
+      return `acrescentou um facto sobre ${who}`;
+    case "fact.delete":
+      return `apagou um facto sobre ${who}`;
+    case "member.join":
+      return role ? `juntou-se à árvore (${role})` : "juntou-se à árvore";
+    case "member.password_link":
+      return `criou um link de senha nova para ${m.memberName}`;
+    case "member.remove":
+      return `removeu ${m.memberName} da árvore`;
+    case "invite.create":
+      return role ? `criou um convite (${role})` : "criou um convite";
+    default:
+      return e.action;
+  }
+}
+
+// ---------- Notificações ----------
+
+/** Subscrição de notificações de um browser (PushSubscription.toJSON()). */
+export const pushSubscriptionInput = z.object({
+  endpoint: z.string().url().max(2000),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+});
+export type PushSubscriptionInput = z.input<typeof pushSubscriptionInput>;
 
 // ---------- Descrição por IA ----------
 

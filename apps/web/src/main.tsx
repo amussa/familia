@@ -5,6 +5,10 @@ import { App } from "./App";
 import "./index.css";
 import "./lib/theme";
 import { ApiError } from "./lib/api";
+// cedo: guarda a oferta de instalação do Chrome, que chega uma só vez
+import { registerServiceWorker } from "./lib/pwa";
+
+registerServiceWorker();
 
 const queryClient = new QueryClient({
   defaultOptions: {
