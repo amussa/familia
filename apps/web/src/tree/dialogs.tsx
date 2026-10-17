@@ -164,3 +164,19 @@ export function searchPersons(persons: Person[], q: string) {
   const list = terms.length ? persons.filter((p) => terms.every((t) => norm(nameWithNickname(p)).includes(t))) : persons;
   return [...list].sort((a, b) => fullName(a).localeCompare(fullName(b)));
 }
+
+/**
+ * A pessoa da árvore com o nome da conta: o primeiro nome (ou a alcunha) tem de ser o primeiro da
+ * conta e os outros nomes da conta têm de estar no da pessoa. "Akil Mussa" é o Akil Abdul Gani
+ * Mussa, não a filha Nayara Akil Mussa. Só quando há exatamente uma.
+ */
+export function personForAccount(persons: Person[], accountName: string | undefined) {
+  const want = norm(accountName ?? "").split(/\s+/).filter(Boolean);
+  if (!want.length) return null;
+  const found = persons.filter((p) => {
+    const words = new Set(norm(nameWithNickname(p).replace(/[“”]/g, "")).split(/\s+/));
+    const first = norm(p.firstName).split(/\s+/)[0];
+    return (want[0] === first || want[0] === norm(p.nickname ?? "")) && want.every((w) => words.has(w));
+  });
+  return found.length === 1 ? found[0].id : null;
+}

@@ -14,7 +14,7 @@ import { LocateFixed, Search, Sparkles, UserPlus, Waypoints, X } from "lucide-re
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
-import { QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
+import { personForAccount, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
 import { useTheme } from "../lib/theme";
 import { FORMATS, type Format } from "./format";
 import { layoutTree, PERSON_H, PERSON_W } from "./layout";
@@ -28,6 +28,7 @@ import { KinshipDialog, type KinshipPick } from "./KinshipDialog";
 import { kinship, pathHighlight } from "../lib/kinship";
 import { useIsMobile } from "../lib/useIsMobile";
 import { setPreference, usePreference } from "../lib/preferences";
+import { useSession } from "../lib/auth";
 
 interface EditorProps {
   graph: TreeGraph;
@@ -69,6 +70,11 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
   // Laços: as duas pessoas escolhidas (ficam para a próxima vez) e o caminho mostrado na árvore
   const [kin, setKin] = useState<KinshipPick>({ a: null, b: null, blood: false });
   const [kinShown, setKinShown] = useState(false);
+  // reaberto pela faixa do caminho: as mesmas duas pessoas
+  const [kinReopen, setKinReopen] = useState<KinshipPick | null>(null);
+  // quem tem a sessão iniciada, se o nome da conta apontar para uma só pessoa da árvore
+  const accountName = useSession().data?.user.name;
+  const me = useMemo(() => personForAccount(graph.persons, accountName), [graph.persons, accountName]);
   const path = useMemo(
     () => (kinShown && kin.a && kin.b ? kinship(graph, kin.a, kin.b, kin.blood) : null),
     [kinShown, kin, graph],
@@ -254,10 +260,12 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
     setSelectedId(null);
     setDetails(false);
   };
-  // ao abrir os Laços: a pessoa selecionada (ou a da última vez, ou a principal) e a outra da última vez
+  // ao abrir os Laços: à esquerda quem tem a sessão iniciada e à direita a pessoa selecionada (ou a da
+  // última vez); sem saber quem é, a selecionada (ou a da última vez, ou a principal) à esquerda
   const kinDefaults = (): KinshipPick => {
-    const a = selectedId ?? kin.a ?? graph.tree.rootPersonId;
-    return { a, b: kin.b === a ? kin.a : kin.b, blood: kin.blood && a === kin.a };
+    const a = me ?? selectedId ?? kin.a ?? graph.tree.rootPersonId;
+    const b = [me && selectedId, kin.b, kin.a].find((id) => id && id !== a) ?? null;
+    return { a, b, blood: kin.blood && a === kin.a && b === kin.b };
   };
 
   return (
@@ -328,7 +336,13 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
                 <b>{shortName(graph.persons.find((p) => p.id === path.b)!)}</b> é {path.bToA} de{" "}
                 <b>{shortName(graph.persons.find((p) => p.id === path.a)!)}</b>
               </span>
-              <button onClick={() => onKinship(true)} className="shrink-0 h-8 px-3 rounded-full text-brand font-medium hover:bg-brand-soft cursor-pointer">
+              <button
+                onClick={() => {
+                  setKinReopen(kin);
+                  onKinship(true);
+                }}
+                className="shrink-0 h-8 px-3 rounded-full text-brand font-medium hover:bg-brand-soft cursor-pointer"
+              >
                 Ver
               </button>
               <button
@@ -345,12 +359,16 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
         {kinshipOpen && (
           <KinshipDialog
             graph={graph}
-            initial={kinDefaults()}
+            initial={kinReopen ?? kinDefaults()}
             onChange={setKin}
-            onClose={() => onKinship(false)}
+            onClose={() => {
+              setKinReopen(null);
+              onKinship(false);
+            }}
             onShow={(v) => {
               setKin(v);
               setKinShown(true);
+              setKinReopen(null);
               closeSelection();
               onKinship(false);
               const k = v.a && v.b ? kinship(graph, v.a, v.b, v.blood) : null;
