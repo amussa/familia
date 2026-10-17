@@ -226,6 +226,19 @@ export interface AuditEntry {
   createdAt: string;
 }
 
+/** Quem contribuiu para a árvore num período. Só vem quem fez alterações (nunca zeros). */
+export interface Contributor {
+  userId: string | null;
+  userName: string;
+  /** pessoas diferentes da árvore em que mexeu */
+  persons: number;
+  added: number;
+  photos: number;
+  relations: number;
+  facts: number;
+  lastAt: string;
+}
+
 export const RELATION_LABEL: Record<Relation, string> = {
   parent: "pai/mãe",
   child: "filho/a",

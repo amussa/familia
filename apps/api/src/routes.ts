@@ -16,6 +16,7 @@ import {
   relationInput,
   treeInput,
   type AuditEntry,
+  type Contributor,
   type DescribePlan,
   type PersonFact,
   type Member,
@@ -755,6 +756,39 @@ export const api = new Hono<AppEnv>()
       .orderBy(desc(auditLog.createdAt))
       .limit(limit);
     return c.json(rows.map(toEntry) satisfies AuditEntry[]);
+  })
+
+  /** Quem contribui: alterações às pessoas da árvore por membro, desde o início. */
+  .get("/trees/:id/contributors", async (c) => {
+    const treeId = c.req.param("id");
+    await requireRole(c.var.user.id, treeId, "viewer");
+    const count = (action: string) => sql<number>`(count(*) filter (where ${auditLog.action} like ${action}))::int`;
+    const persons = sql<number>`count(distinct ${auditLog.personId})::int`;
+    const lastAt = sql<Date>`max(${auditLog.createdAt})`.mapWith(auditLog.createdAt);
+    const rows = await db
+      .select({
+        userId: sql<string | null>`min(${auditLog.userId})`,
+        // o nome mais recente (a pessoa pode ter mudado de nome)
+        userName: sql<string>`(array_agg(${auditLog.userName} order by ${auditLog.createdAt} desc))[1]`,
+        persons,
+        added: count("person.create"),
+        photos: count("person.photo"),
+        relations: count("relation.%"),
+        facts: count("fact.add"),
+        lastAt,
+      })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.treeId, treeId),
+          // mexer nas pessoas e ligações; convites, entradas e a pessoa de referência não contam
+          sql`${auditLog.action} ~ '^(person\\.(create|update|delete|photo)|relation\\.|fact\\.|describe\\.apply)'`,
+        ),
+      )
+      // contas apagadas ficam sem user_id: agrupa-as pelo nome
+      .groupBy(sql`coalesce(${auditLog.userId}, ${auditLog.userName})`)
+      .orderBy(desc(persons), desc(lastAt));
+    return c.json(rows.map((r) => ({ ...r, lastAt: r.lastAt.toISOString() })) satisfies Contributor[]);
   })
 
   /** Tudo o que aconteceu a uma pessoa (incluindo ligações em que é a outra parte). */

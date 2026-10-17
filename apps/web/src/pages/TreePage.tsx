@@ -20,8 +20,8 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   // aberta por uma notificação (/?arvore=<id>&actividade): essa árvore, com a atividade à vista
   const [opened] = useState(() => new URLSearchParams(window.location.search));
   const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? opened.get("arvore") ?? getPreference("lastTreeId") ?? null);
-  // diálogo Família aberto num dos separadores
-  const [share, setShare] = useState<"members" | "activity" | null>(opened.has("actividade") ? "activity" : null);
+  // diálogo aberto a partir do menu da árvore
+  const [dialog, setDialog] = useState<"members" | "activity" | null>(opened.has("actividade") ? "activity" : null);
   // notificações neste dispositivo: estado atual, ligado à conta com sessão iniciada
   useEffect(() => void refreshPush(), []);
   // sem escolha de formato na UI (o horizontal e o FormatToggle ficam no código, se voltarem a ser precisos)
@@ -79,8 +79,8 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
           trees={trees.data ?? []}
           current={current}
           onPick={setTreeId}
-          onMembers={() => setShare("members")}
-          onActivity={() => setShare("activity")}
+          onMembers={() => setDialog("members")}
+          onActivity={() => setDialog("activity")}
           onRename={current?.role === "owner" ? () => setShowRename(true) : undefined}
         />
         <div className="flex-1" />
@@ -109,7 +109,8 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
         )}
       </main>
 
-      {share && current && <ShareDialog tree={current} initialTab={share} onClose={() => setShare(null)} />}
+      {dialog === "members" && current && <MembersDialog tree={current} onClose={() => setDialog(null)} />}
+      {dialog === "activity" && current && <ActivityDialog treeId={current.id} canEdit={current.role !== "viewer"} onClose={() => setDialog(null)} />}
       {showRename && current && (
         <TreeNameDialog
           title="Mudar nome da árvore"
@@ -393,15 +394,7 @@ function TreeNameDialog({
 
 const roleLabel = { owner: "Dono", editor: "Pode editar", viewer: "Só ver" } as const;
 
-function ShareDialog({
-  tree,
-  initialTab,
-  onClose,
-}: {
-  tree: TreeSummary;
-  initialTab: "members" | "activity";
-  onClose: () => void;
-}) {
+function MembersDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => void }) {
   const qc = useQueryClient();
   const session = useSession();
   const isOwner = tree.role === "owner";
@@ -418,80 +411,85 @@ function ShareDialog({
     mutationFn: (userId: string) => api.passwordLink(tree.id, userId),
     onSuccess: (r, userId) => setResetLink({ userId, url: r.url }),
   });
-  const [tab, setTab] = useState(initialTab);
 
   return (
-    <Modal title={tree.name} onClose={onClose}>
+    <Modal title="Membros e convites" onClose={onClose}>
+      <div className="space-y-5">
+        <JoinLinkCard tree={tree} isOwner={isOwner} />
+
+        <section className="space-y-1">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted mb-1">Quem já faz parte ({members.data?.length ?? "…"})</h3>
+          {members.data?.map((m) => (
+            <div key={m.userId} className={cx("rounded-2xl p-2 -mx-2", m.resetRequested && "bg-warn-soft")}>
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 shrink-0 rounded-full bg-brand-soft text-brand grid place-items-center text-sm font-semibold">
+                  {m.name.trim().slice(0, 1).toUpperCase()}
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm font-medium truncate">{m.name.replace(/\s+/g, " ")}</span>
+                  <span className="block text-xs text-muted truncate">
+                    {m.identifier} · {roleLabel[m.role]}
+                  </span>
+                </span>
+                {isOwner && (
+                  <button
+                    onClick={() => passwordLink.mutate(m.userId)}
+                    className={cx(
+                      "shrink-0 flex items-center gap-1 rounded-lg px-2 h-8 text-xs cursor-pointer",
+                      m.resetRequested ? "bg-amber-500 text-white font-medium" : "text-muted hover:text-ink hover:bg-ink/5",
+                    )}
+                    title="Criar um link para escolher uma senha nova"
+                  >
+                    <KeyRound size={14} /> Repor senha
+                  </button>
+                )}
+                {isOwner && m.userId !== session.data?.user.id && (
+                  <button
+                    onClick={() => confirm(`Remover ${m.name} da família?`) && remove.mutate(m.userId)}
+                    className="p-1.5 rounded-lg text-muted hover:text-danger hover:bg-danger-soft cursor-pointer"
+                    aria-label="Remover"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+              {m.resetRequested && resetLink?.userId !== m.userId && (
+                <p className="text-xs text-warn mt-1 ml-12">Esqueceu a senha e pediu ajuda.</p>
+              )}
+              {resetLink?.userId === m.userId && (
+                <div className="mt-2 ml-12 space-y-2">
+                  <p className="text-xs text-muted">Envie este link a {m.name.split(" ")[0]}. Funciona uma vez, durante 7 dias.</p>
+                  <ShareButtons
+                    url={resetLink.url}
+                    message={`Olá ${m.name.split(" ")[0]}! Use este link para escolher uma senha nova na app da nossa família: ${resetLink.url}`}
+                  />
+                </div>
+              )}
+            </div>
+          ))}
+          <ErrorText error={passwordLink.error ?? remove.error} />
+        </section>
+      </div>
+    </Modal>
+  );
+}
+
+/** Actividade da árvore: as alterações recentes e quem tem contribuído. */
+function ActivityDialog({ treeId, canEdit, onClose }: { treeId: string; canEdit: boolean; onClose: () => void }) {
+  const [tab, setTab] = useState<"recent" | "contributors">("recent");
+  return (
+    <Modal title="Actividade" onClose={onClose}>
       <div className="mb-4">
         <Segmented
           value={tab}
           onChange={setTab}
           options={[
-            { value: "members", label: "Membros" },
-            { value: "activity", label: "Actividade" },
+            { value: "recent", label: "Recentes" },
+            { value: "contributors", label: "Quem contribui" },
           ]}
         />
       </div>
-      {tab === "activity" ? (
-        <Activity treeId={tree.id} />
-      ) : (
-        <div className="space-y-5">
-          <JoinLinkCard tree={tree} isOwner={isOwner} />
-
-          <section className="space-y-1">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted mb-1">Quem já faz parte ({members.data?.length ?? "…"})</h3>
-            {members.data?.map((m) => (
-              <div key={m.userId} className={cx("rounded-2xl p-2 -mx-2", m.resetRequested && "bg-warn-soft")}>
-                <div className="flex items-center gap-3">
-                  <span className="w-9 h-9 shrink-0 rounded-full bg-brand-soft text-brand grid place-items-center text-sm font-semibold">
-                    {m.name.trim().slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-medium truncate">{m.name.replace(/\s+/g, " ")}</span>
-                    <span className="block text-xs text-muted truncate">
-                      {m.identifier} · {roleLabel[m.role]}
-                    </span>
-                  </span>
-                  {isOwner && (
-                    <button
-                      onClick={() => passwordLink.mutate(m.userId)}
-                      className={cx(
-                        "shrink-0 flex items-center gap-1 rounded-lg px-2 h-8 text-xs cursor-pointer",
-                        m.resetRequested ? "bg-amber-500 text-white font-medium" : "text-muted hover:text-ink hover:bg-ink/5",
-                      )}
-                      title="Criar um link para escolher uma senha nova"
-                    >
-                      <KeyRound size={14} /> Repor senha
-                    </button>
-                  )}
-                  {isOwner && m.userId !== session.data?.user.id && (
-                    <button
-                      onClick={() => confirm(`Remover ${m.name} da família?`) && remove.mutate(m.userId)}
-                      className="p-1.5 rounded-lg text-muted hover:text-danger hover:bg-danger-soft cursor-pointer"
-                      aria-label="Remover"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </div>
-                {m.resetRequested && resetLink?.userId !== m.userId && (
-                  <p className="text-xs text-warn mt-1 ml-12">Esqueceu a senha e pediu ajuda.</p>
-                )}
-                {resetLink?.userId === m.userId && (
-                  <div className="mt-2 ml-12 space-y-2">
-                    <p className="text-xs text-muted">Envie este link a {m.name.split(" ")[0]}. Funciona uma vez, durante 7 dias.</p>
-                    <ShareButtons
-                      url={resetLink.url}
-                      message={`Olá ${m.name.split(" ")[0]}! Use este link para escolher uma senha nova na app da nossa família: ${resetLink.url}`}
-                    />
-                  </div>
-                )}
-              </div>
-            ))}
-            <ErrorText error={passwordLink.error ?? remove.error} />
-          </section>
-        </div>
-      )}
+      {tab === "recent" ? <Activity treeId={treeId} /> : <Contributors treeId={treeId} canEdit={canEdit} />}
     </Modal>
   );
 }
@@ -597,4 +595,95 @@ function Activity({ treeId }: { treeId: string }) {
       )}
     </div>
   );
+}
+
+/**
+ * Agradecimento a quem tem feito a árvore crescer, de quem mexeu em mais pessoas para menos, desde o início
+ * (a árvore cresce aos picos: num período curto quase ninguém apareceria).
+ * Sem barras nem posições: homenageia quem contribui sem expor quem contribuiu pouco ou nada.
+ */
+function Contributors({ treeId, canEdit }: { treeId: string; canEdit: boolean }) {
+  // debaixo de ["activity", treeId]: as alterações à árvore também atualizam esta lista
+  const q = useQuery({
+    queryKey: ["activity", treeId, "contributors"],
+    queryFn: () => api.contributors(treeId),
+  });
+  const added = q.data?.reduce((n, c) => n + c.added, 0) ?? 0;
+  return (
+    <div className="space-y-4">
+      {q.error ? (
+        <ErrorText error={q.error} />
+      ) : !q.data ? (
+        <p className="text-sm text-muted">A carregar…</p>
+      ) : !q.data.length ? (
+        <p className="text-sm text-muted">Ainda ninguém fez alterações à árvore.</p>
+      ) : (
+        <>
+          <p className="rounded-2xl bg-brand-soft p-3 text-sm text-ink/80">
+            Obrigado a {q.data.length === 1 ? "quem" : `estas ${q.data.length} pessoas, que`} {q.data.length === 1 ? "tem" : "têm"}{" "}
+            ajudado a construir a árvore
+            {added > 0 && (
+              <>
+                : {q.data.length === 1 ? "acrescentou" : "juntas acrescentaram"}{" "}
+                <span className="font-semibold text-brand">
+                  {added} {added === 1 ? "pessoa" : "pessoas"}
+                </span>
+              </>
+            )}
+            . 💚
+          </p>
+          <ol className="space-y-3">
+            {q.data.map((c) => {
+              const parts = [
+                c.added && `${c.added} ${c.added === 1 ? "adicionada" : "adicionadas"}`,
+                c.relations && `${c.relations} ${c.relations === 1 ? "ligação" : "ligações"}`,
+                c.photos && `${c.photos} ${c.photos === 1 ? "foto" : "fotos"}`,
+                c.facts && `${c.facts} ${c.facts === 1 ? "facto" : "factos"}`,
+              ].filter(Boolean);
+              return (
+                <li key={c.userId ?? c.userName} className="flex gap-3">
+                  <span className="mt-0.5 w-7 h-7 shrink-0 rounded-full bg-brand-soft text-brand grid place-items-center text-xs font-semibold">
+                    {c.userName.trim().slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="flex-1 min-w-0 text-sm">
+                    <p className="flex items-baseline gap-2">
+                      <span className="flex-1 min-w-0 truncate font-medium">{c.userName.replace(/\s+/g, " ")}</span>
+                      <span className="shrink-0 text-xs text-muted">{timeAgo(c.lastAt)}</span>
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted">
+                      <span className="text-ink">
+                        {c.persons} {c.persons === 1 ? "pessoa" : "pessoas"}
+                      </span>
+                      {parts.length > 0 && ` · ${parts.join(" · ")}`}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="text-xs text-muted">
+            Conta as pessoas da árvore em que cada um mexeu: adicionou, corrigiu, ligou ou pôs foto.
+            {canEdit && " Sabe de alguém que falta, uma data ou uma foto? Toque numa pessoa da árvore e acrescente: cada detalhe ajuda."}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+const relative = new Intl.RelativeTimeFormat("pt-PT", { numeric: "auto" });
+
+/** "há 5 minutos", "ontem", "há 3 semanas" */
+function timeAgo(iso: string) {
+  const s = (new Date(iso).getTime() - Date.now()) / 1000;
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["year", 31_536_000],
+    ["month", 2_592_000],
+    ["week", 604_800],
+    ["day", 86_400],
+    ["hour", 3_600],
+    ["minute", 60],
+  ];
+  for (const [unit, size] of units) if (Math.abs(s) >= size) return relative.format(Math.round(s / size), unit);
+  return "agora mesmo";
 }

@@ -1,6 +1,7 @@
 import type {
   ApplyPlanInput,
   AuditEntry,
+  Contributor,
   DescribePlan,
   Member,
   PersonInput,
@@ -82,6 +83,7 @@ export const api = {
 
   activity: (treeId: string, before?: string) =>
     req<AuditEntry[]>("GET", `/trees/${treeId}/activity?limit=50${before ? `&before=${encodeURIComponent(before)}` : ""}`),
+  contributors: (treeId: string) => req<Contributor[]>("GET", `/trees/${treeId}/contributors`),
   personHistory: (id: string) => req<AuditEntry[]>("GET", `/persons/${id}/history`),
 
   joinLink: (treeId: string) => req<{ url: string; role: "editor" | "viewer" }>("GET", `/trees/${treeId}/join-link`),
