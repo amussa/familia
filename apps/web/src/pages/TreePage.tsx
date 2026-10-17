@@ -10,7 +10,7 @@ import { HistoryList } from "../components/History";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { InstallHelp } from "../components/AppTips";
 import { disablePush, enablePush, refreshPush, sendTestPush, useInstall, usePush, usePushFailed } from "../lib/pwa";
-import { FormatToggle, useFormat } from "../tree/format";
+import { DEFAULT_FORMAT } from "../tree/format";
 import { TreeEditor } from "../tree/TreeEditor";
 
 export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
@@ -24,7 +24,8 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const [share, setShare] = useState<"members" | "activity" | null>(opened.has("actividade") ? "activity" : null);
   // notificações neste dispositivo: estado atual, ligado à conta com sessão iniciada
   useEffect(() => void refreshPush(), []);
-  const [format, setFormat] = useFormat();
+  // sem escolha de formato na UI (o horizontal e o FormatToggle ficam no código, se voltarem a ser precisos)
+  const format = DEFAULT_FORMAT;
   const [showRename, setShowRename] = useState(false);
   const [kinship, setKinship] = useState(false);
 
@@ -82,7 +83,6 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
           onActivity={() => setShare("activity")}
           onRename={current?.role === "owner" ? () => setShowRename(true) : undefined}
         />
-        {graph.data && graph.data.persons.length > 0 && <FormatToggle value={format} onChange={setFormat} />}
         <div className="flex-1" />
         {graph.data && graph.data.persons.length > 1 && (
           <button
