@@ -1,4 +1,5 @@
 import { nameWithNickname, type Person, type TreeGraph } from "@familia/shared";
+import { formatDate } from "../lib/dates";
 import { useMemo, useState } from "react";
 import { Modal, Segmented } from "../components/ui";
 import { Avatar } from "./nodes";
@@ -16,6 +17,8 @@ interface Upcoming {
   date: string;
   /** anos que faz, ou anos desde o falecimento */
   years: number;
+  /** a data registada (nascimento ou falecimento), "aaaa-mm-dd" */
+  original: string;
 }
 
 /** Hoje em Maputo, "aaaa-mm-dd". */
@@ -38,7 +41,7 @@ function nextOccurrence(stored: string | null, today: string): Omit<Upcoming, "p
   if (date < today) date = on(thisYear + 1);
   const days = dayNumber(date) - dayNumber(today);
   if (days > DAYS_AHEAD) return null;
-  return { days, date, years: +date.slice(0, 4) - y };
+  return { days, date, years: +date.slice(0, 4) - y, original: stored };
 }
 
 function upcoming(persons: Person[], kind: "birth" | "death", today: string): Upcoming[] {
@@ -57,6 +60,52 @@ const when = (days: number) => (days === 0 ? "Hoje" : days === 1 ? "Amanhã" : `
 const longDate = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const yearsWord = (n: number) => `${n} ${n === 1 ? "ano" : "anos"}`;
+
+// calendário lunar islâmico (Hijri): a conversão é a do browser (Umm al-Qura); os nomes dos meses são
+// os nossos, porque cada browser os escreve à sua maneira
+const HIJRI_MONTHS = [
+  "Muharram",
+  "Safar",
+  "Rabi al-Awwal",
+  "Rabi al-Thani",
+  "Jumada al-Ula",
+  "Jumada al-Akhira",
+  "Rajab",
+  "Shaban",
+  "Ramadão",
+  "Shawwal",
+  "Dhul-Qada",
+  "Dhul-Hijja",
+];
+const hijriFormat = (() => {
+  try {
+    const f = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura", { day: "numeric", month: "numeric", year: "numeric", timeZone: "UTC" });
+    return f.resolvedOptions().calendar === "islamic-umalqura" ? f : null;
+  } catch {
+    return null;
+  }
+})();
+/** "aaaa-mm-dd" → "19 Safar 1374"; vazio se o browser não souber converter. */
+function hijri(iso: string) {
+  if (!hijriFormat) return "";
+  const parts = hijriFormat.formatToParts(new Date(`${iso}T12:00:00Z`));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const [d, m, y] = [get("day"), get("month"), get("year")];
+  return d && m && y ? `${d} ${HIJRI_MONTHS[m - 1]} ${y}` : "";
+}
+
+/** Data gregoriana e a lunar ao lado; cada uma inteira, a quebrar de linha só entre as duas. */
+const Both = ({ greg, lunar }: { greg: string; lunar: string }) => (
+  <>
+    <span className="whitespace-nowrap">{greg}</span>
+    {lunar && (
+      <>
+        {" · "}
+        <span className="whitespace-nowrap">{lunar}</span>
+      </>
+    )}
+  </>
+);
 
 /** Datas: aniversários e falecimentos dos próximos 30 dias. Tocar numa pessoa mostra-a na árvore. */
 export function DatesDialog({ graph, onPick, onClose }: { graph: TreeGraph; onPick: (personId: string) => void; onClose: () => void }) {
@@ -85,18 +134,23 @@ export function DatesDialog({ graph, onPick, onClose }: { graph: TreeGraph; onPi
             <li key={u.person.id}>
               <button
                 onClick={() => onPick(u.person.id)}
-                className="w-full flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-paper text-left cursor-pointer"
+                className="w-full flex items-start gap-3 px-2 py-2.5 rounded-xl hover:bg-paper text-left cursor-pointer"
               >
                 <Avatar person={u.person} size={40} />
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium truncate">{nameWithNickname(u.person)}</p>
+                  <div className="flex items-baseline gap-2">
+                    <p className="font-medium truncate flex-1">{nameWithNickname(u.person)}</p>
+                    <p className={u.days === 0 ? "text-sm font-medium text-brand shrink-0" : "text-sm shrink-0"}>{when(u.days)}</p>
+                  </div>
                   <p className="text-sm text-muted">
                     {tab === "birth" ? `Faz ${yearsWord(u.years)}` : `Faz ${yearsWord(u.years)} que partiu`}
                   </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className={u.days === 0 ? "text-sm font-medium text-brand" : "text-sm"}>{when(u.days)}</p>
-                  <p className="text-xs text-muted">{longDate(u.date)}</p>
+                  <p className="text-xs mt-1">
+                    {longDate(u.date)}
+                  </p>
+                  <p className="text-xs text-muted">
+                    <Both greg={`${tab === "birth" ? "Nasceu" : "Faleceu"} a ${formatDate(u.original)}`} lunar={hijri(u.original)} />
+                  </p>
                 </div>
               </button>
             </li>
@@ -111,6 +165,7 @@ export function DatesDialog({ graph, onPick, onClose }: { graph: TreeGraph; onPi
         {tab === "birth"
           ? "Aparecem as pessoas com o dia, mês e ano de nascimento registados."
           : "Aparecem as pessoas com o dia, mês e ano de falecimento registados."}
+        {hijriFormat && " As datas do calendário Hijri são calculadas e podem diferir um dia da lua vista."}
       </p>
     </Modal>
   );
