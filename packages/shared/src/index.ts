@@ -230,9 +230,10 @@ export interface AuditEntry {
 export interface Contributor {
   userId: string | null;
   userName: string;
-  /** pessoas diferentes da árvore em que mexeu */
-  persons: number;
+  /** pessoas que acrescentou e ainda estão na árvore (somadas, dão as pessoas da árvore) */
   added: number;
+  /** pessoas diferentes, ainda na árvore, em que corrigiu dados */
+  corrected: number;
   photos: number;
   relations: number;
   facts: number;

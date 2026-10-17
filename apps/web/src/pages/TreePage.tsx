@@ -636,6 +636,7 @@ function Contributors({ treeId, canEdit }: { treeId: string; canEdit: boolean })
             {q.data.map((c) => {
               const parts = [
                 c.added && `${c.added} ${c.added === 1 ? "adicionada" : "adicionadas"}`,
+                c.corrected && `${c.corrected} ${c.corrected === 1 ? "corrigida" : "corrigidas"}`,
                 c.relations && `${c.relations} ${c.relations === 1 ? "ligação" : "ligações"}`,
                 c.photos && `${c.photos} ${c.photos === 1 ? "foto" : "fotos"}`,
                 c.facts && `${c.facts} ${c.facts === 1 ? "facto" : "factos"}`,
@@ -650,19 +651,14 @@ function Contributors({ treeId, canEdit }: { treeId: string; canEdit: boolean })
                       <span className="flex-1 min-w-0 truncate font-medium">{c.userName.replace(/\s+/g, " ")}</span>
                       <span className="shrink-0 text-xs text-muted">{timeAgo(c.lastAt)}</span>
                     </p>
-                    <p className="mt-0.5 text-xs text-muted">
-                      <span className="text-ink">
-                        {c.persons} {c.persons === 1 ? "pessoa" : "pessoas"}
-                      </span>
-                      {parts.length > 0 && ` · ${parts.join(" · ")}`}
-                    </p>
+                    <p className="mt-0.5 text-xs text-muted">{parts.join(" · ")}</p>
                   </div>
                 </li>
               );
             })}
           </ol>
           <p className="text-xs text-muted">
-            Conta as pessoas da árvore em que cada um mexeu: adicionou, corrigiu, ligou ou pôs foto.
+            Cada pessoa da árvore conta como adicionada para quem a acrescentou; corrigir, ligar e pôr fotos também conta.
             {canEdit && " Sabe de alguém que falta, uma data ou uma foto? Toque numa pessoa da árvore e acrescente: cada detalhe ajuda."}
           </p>
         </>

@@ -763,21 +763,24 @@ export const api = new Hono<AppEnv>()
     const treeId = c.req.param("id");
     await requireRole(c.var.user.id, treeId, "viewer");
     const count = (action: string) => sql<number>`(count(*) filter (where ${auditLog.action} like ${action}))::int`;
-    const touched = sql<number>`count(distinct ${auditLog.personId})::int`;
-    // só as que ainda estão na árvore: quem foi apagado depois já não conta como acrescentado
-    const added = sql<number>`(count(*) filter (where ${auditLog.action} = 'person.create'
-      and exists (select 1 from ${persons} where ${persons.id} = ${auditLog.personId})))::int`;
+    // só pessoas que ainda estão na árvore: quem foi apagado depois já não conta
+    const existing = sql`exists (select 1 from ${persons} where ${persons.id} = ${auditLog.personId})`;
+    const added = sql<number>`(count(*) filter (where ${auditLog.action} = 'person.create' and ${existing}))::int`;
+    const corrected = sql<number>`(count(distinct ${auditLog.personId}) filter (where ${auditLog.action} = 'person.update' and ${existing}))::int`;
+    const photos = count("person.photo");
+    const relations = count("relation.%");
+    const facts = count("fact.add");
     const lastAt = sql<Date>`max(${auditLog.createdAt})`.mapWith(auditLog.createdAt);
     const rows = await db
       .select({
         userId: sql<string | null>`min(${auditLog.userId})`,
         // o nome mais recente (a pessoa pode ter mudado de nome)
         userName: sql<string>`(array_agg(${auditLog.userName} order by ${auditLog.createdAt} desc))[1]`,
-        persons: touched,
         added,
-        photos: count("person.photo"),
-        relations: count("relation.%"),
-        facts: count("fact.add"),
+        corrected,
+        photos,
+        relations,
+        facts,
         lastAt,
       })
       .from(auditLog)
@@ -790,7 +793,9 @@ export const api = new Hono<AppEnv>()
       )
       // contas apagadas ficam sem user_id: agrupa-as pelo nome
       .groupBy(sql`coalesce(${auditLog.userId}, ${auditLog.userName})`)
-      .orderBy(desc(touched), desc(lastAt));
+      // fora quem não deixou nada na árvore (ex.: criou alguém por engano e apagou)
+      .having(sql`${added} + ${corrected} + ${photos} + ${relations} + ${facts} > 0`)
+      .orderBy(desc(added), desc(corrected), desc(lastAt));
     return c.json(rows.map((r) => ({ ...r, lastAt: r.lastAt.toISOString() })) satisfies Contributor[]);
   })
 
