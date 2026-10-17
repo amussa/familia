@@ -1,5 +1,5 @@
 import { lifeSpan, nameWithNickname, shortName, type Person, type TreeGraph } from "@familia/shared";
-import { ArrowLeftRight, Heart, MapPinned, Users } from "lucide-react";
+import { ArrowLeftRight, Heart, MapPinned, Plus, Users } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Button, Modal, cx } from "../components/ui";
 import { kinship, moveWord, pathPersons, type Connector, type Kinship } from "../lib/kinship";
@@ -31,7 +31,8 @@ export function KinshipDialog({
   const byId = useMemo(() => new Map(graph.persons.map((p) => [p.id, p])), [graph.persons]);
   const valid = (id: string | null) => (id && byId.has(id) ? id : null);
   const [pick, setPickState] = useState<KinshipPick>(() => ({ ...initial, a: valid(initial.a), b: valid(initial.b) }));
-  const [picking, setPicking] = useState<"a" | "b" | null>(() => (!valid(initial.a) ? "a" : !valid(initial.b) ? "b" : null));
+  // abre sempre na janela dos Laços; a lista de pessoas só aparece ao tocar num dos lugares
+  const [picking, setPicking] = useState<"a" | "b" | null>(null);
   const setPick = (v: KinshipPick) => {
     setPickState(v);
     onChange(v);
@@ -49,22 +50,21 @@ export function KinshipDialog({
     <Modal title="Laços de família" onClose={onClose}>
       {picking ? (
         <div className="space-y-2">
-          <p className="text-sm text-muted">
-            {picking === "a" ? "Escolha a primeira pessoa" : `Como é que ${A ? shortName(A) : "esta pessoa"} é família de…`}
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="flex-1 text-sm text-muted">
+              {picking === "a" || !A ? "Escolha uma pessoa" : `Como é que ${shortName(A)} é família de…`}
+            </p>
+            <Button variant="ghost" className="shrink-0 -mr-2" onClick={() => setPicking(null)}>
+              Cancelar
+            </Button>
+          </div>
           <PersonPicker
             persons={graph.persons.filter((p) => p.id !== (picking === "a" ? b : a))}
             onPick={(p) => {
-              const next = { ...pick, [picking]: p.id, blood: false };
-              setPick(next);
-              setPicking(picking === "a" && !next.b ? "b" : null);
+              setPick({ ...pick, [picking]: p.id, blood: false });
+              setPicking(null);
             }}
           />
-          {(picking === "a" ? A : B) && (
-            <Button variant="ghost" className="w-full" onClick={() => setPicking(null)}>
-              Cancelar
-            </Button>
-          )}
         </div>
       ) : (
         <div className="space-y-5">
@@ -80,6 +80,13 @@ export function KinshipDialog({
             </button>
             <Slot person={B} onClick={() => setPicking("b")} />
           </div>
+
+          {(!A || !B) && (
+            <p className="text-sm text-muted text-center px-4">
+              {A || B ? "Escolha a outra pessoa" : "Escolha duas pessoas"} para ver como são família, quem as liga e o caminho
+              de uma à outra.
+            </p>
+          )}
 
           {A && B && !shown && (
             <div className="rounded-2xl bg-paper p-4 text-sm text-center">
@@ -124,8 +131,12 @@ function Slot({ person, onClick }: { person?: Person; onClick: () => void }) {
   return (
     <button
       onClick={onClick}
-      className="flex-1 min-w-0 flex items-center gap-2 rounded-2xl border border-line p-2 hover:bg-paper text-left cursor-pointer"
-      title="Mudar"
+      className={cx(
+        "flex-1 min-w-0 flex items-center gap-2 rounded-2xl border p-2 hover:bg-paper text-left cursor-pointer",
+        person ? "border-line" : "border-dashed border-muted/50",
+      )}
+      title={person ? "Mudar" : undefined}
+      aria-label={person ? undefined : "Escolher pessoa"}
     >
       {person ? (
         <>
@@ -136,7 +147,9 @@ function Slot({ person, onClick }: { person?: Person; onClick: () => void }) {
           </span>
         </>
       ) : (
-        <span className="text-sm text-muted px-1 py-2">Escolher…</span>
+        <span className="flex items-center gap-2 text-sm text-brand font-medium px-1 h-9">
+          <Plus size={16} /> Escolher
+        </span>
       )}
     </button>
   );

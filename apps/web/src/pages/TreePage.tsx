@@ -1,7 +1,7 @@
-import type { TreeSummary } from "@familia/shared";
+import { displayIdentifier, type TreeSummary } from "@familia/shared";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Copy, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users, Waypoints } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../components/ui";
 import { api, whatsappUrl } from "../lib/api";
 import { signOut, useSession } from "../lib/auth";
@@ -133,10 +133,10 @@ function TreeSwitcher({
   onRename?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const menu = useMenuDismiss(open, setOpen);
   const pending = current?.pendingResets ?? 0;
-  const item = "w-full flex items-center gap-2 px-3 py-2.5 rounded-xl hover:bg-paper text-sm cursor-pointer";
   return (
-    <div className="relative min-w-0">
+    <div ref={menu} className="relative min-w-0">
       <button
         onClick={() => setOpen((o) => !o)}
         className="relative flex items-center gap-1 h-9 px-2 rounded-xl hover:bg-ink/5 font-semibold min-w-0 max-w-full cursor-pointer"
@@ -146,59 +146,79 @@ function TreeSwitcher({
         {pending > 0 && <PendingBadge count={pending} className="absolute -top-1 -right-2" />}
       </button>
       {open && (
-        <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute z-40 mt-1 w-64 bg-card border border-line rounded-2xl shadow-lg p-1">
-            {/* só vale a pena listar quando há mais de uma árvore */}
-            {trees.length > 1 && trees.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => {
-                  onPick(t.id);
-                  setOpen(false);
-                }}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-paper text-sm text-left cursor-pointer"
-              >
-                <span className="truncate">{t.name}</span>
-                {t.id === current?.id && <Check size={15} className="text-brand" />}
-              </button>
-            ))}
-            {trees.length > 1 && <div className="h-px bg-line my-1" />}
+        <div className="absolute z-40 mt-1 w-64 bg-card border border-line rounded-2xl shadow-lg p-1">
+          {/* só vale a pena listar quando há mais de uma árvore */}
+          {trees.length > 1 && trees.map((t) => (
             <button
+              key={t.id}
               onClick={() => {
-                onMembers();
+                onPick(t.id);
                 setOpen(false);
               }}
-              className={item}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-paper text-sm text-left cursor-pointer"
             >
-              <Users size={15} /> <span className="flex-1 text-left">Membros e convites</span>
-              {pending > 0 && <PendingBadge count={pending} />}
+              <span className="truncate">{t.name}</span>
+              {t.id === current?.id && <Check size={15} className="text-brand" />}
             </button>
+          ))}
+          {trees.length > 1 && <div className="h-px bg-line my-1" />}
+          <button
+            onClick={() => {
+              onMembers();
+              setOpen(false);
+            }}
+            className={menuItem}
+          >
+            <Users size={15} /> <span className="flex-1 text-left">Membros e convites</span>
+            {pending > 0 && <PendingBadge count={pending} />}
+          </button>
+          <button
+            onClick={() => {
+              onActivity();
+              setOpen(false);
+            }}
+            className={menuItem}
+          >
+            <History size={15} /> Actividade
+          </button>
+          {onRename && (
             <button
               onClick={() => {
-                onActivity();
+                onRename();
                 setOpen(false);
               }}
-              className={item}
+              className={menuItem}
             >
-              <History size={15} /> Actividade
+              <Pencil size={15} /> Mudar nome
             </button>
-            {onRename && (
-              <button
-                onClick={() => {
-                  onRename();
-                  setOpen(false);
-                }}
-                className={item}
-              >
-                <Pencil size={15} /> Mudar nome
-              </button>
-            )}
-          </div>
-        </>
+          )}
+        </div>
       )}
     </div>
   );
+}
+
+const menuItem = "w-full flex items-center gap-2 px-3 py-2.5 rounded-xl hover:bg-paper text-sm cursor-pointer";
+
+/**
+ * Menus do cabeçalho: fecham ao tocar fora ou com Escape. Sem camada por cima do ecrã, porque o
+ * desfoque do cabeçalho prende os elementos `fixed` dentro dele.
+ */
+function useMenuDismiss(open: boolean, setOpen: (open: boolean) => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // na captura: a árvore não consegue impedir que o toque chegue aqui
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, setOpen]);
+  return ref;
 }
 
 /** Número laranja: pedidos de senha nova por tratar (só o dono vê). */
@@ -213,24 +233,51 @@ function PendingBadge({ count, className }: { count: number; className?: string 
   );
 }
 
+/** Avatar da conta: abre um menu com quem tem a sessão iniciada e "Sair". */
 function UserMenu() {
   const session = useSession();
   const qc = useQueryClient();
-  const name = session.data?.user.name ?? "";
+  const [open, setOpen] = useState(false);
+  const menu = useMenuDismiss(open, setOpen);
+  const user = session.data?.user;
+  const name = (user?.name ?? "").replace(/\s+/g, " ").trim();
+  const initial = name.slice(0, 1).toUpperCase();
   return (
-    <button
-      title={`Sair (${session.data?.user.email ?? ""})`}
-      onClick={async () => {
-        await signOut();
-        qc.clear();
-      }}
-      className="flex items-center gap-2 h-9 pl-1 pr-2 rounded-xl hover:bg-ink/5 cursor-pointer"
-    >
-      <span className="w-7 h-7 rounded-full bg-brand-soft text-brand grid place-items-center text-xs font-semibold">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
-      <LogOut size={15} className="text-muted" />
-    </button>
+    <div ref={menu} className="relative shrink-0">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        title={name}
+        aria-label="Conta"
+        aria-expanded={open}
+        className="h-9 w-9 grid place-items-center rounded-xl hover:bg-ink/5 cursor-pointer"
+      >
+        <span className="w-7 h-7 rounded-full bg-brand-soft text-brand grid place-items-center text-xs font-semibold">{initial}</span>
+      </button>
+      {open && (
+        <div className="absolute right-0 z-40 mt-1 w-64 bg-card border border-line rounded-2xl shadow-lg p-1">
+          <div className="flex items-center gap-3 px-3 py-2.5">
+            <span className="w-9 h-9 shrink-0 rounded-full bg-brand-soft text-brand grid place-items-center text-sm font-semibold">
+              {initial}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-medium truncate">{name}</span>
+              {user && <span className="block text-xs text-muted truncate">{displayIdentifier(user.email)}</span>}
+            </span>
+          </div>
+          <div className="h-px bg-line my-1" />
+          <button
+            onClick={async () => {
+              setOpen(false);
+              await signOut();
+              qc.clear();
+            }}
+            className={menuItem}
+          >
+            <LogOut size={15} /> Sair
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
