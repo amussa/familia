@@ -13,19 +13,26 @@ import {
   type UpdateField,
 } from "@familia/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, HelpCircle, Heart, PartyPopper, Sparkles, UserPlus, Users } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, HelpCircle, Heart, PartyPopper, RotateCcw, Sparkles, UserPlus, Users } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { DateInput } from "../components/DateInput";
 import { MentionTextarea, serializeMentions, type Mention } from "../components/MentionTextarea";
 import { Button, ErrorText, Input, Modal, Segmented, cx } from "../components/ui";
 import { api } from "../lib/api";
+import { useSession } from "../lib/auth";
 import { formatDate, parseDate } from "../lib/dates";
+import { readDraft, useAutosave } from "../lib/drafts";
 import { factIcon } from "./facts";
 import { Avatar } from "./nodes";
 import { genderOptions } from "./PersonForm";
 import { relationWord } from "./RelationDialog";
 
 type Step = "write" | "thinking" | "review" | "done";
+
+interface Draft {
+  text: string;
+  mentions: Mention[];
+}
 
 interface EditablePerson extends PlanNewPerson {
   birthText: string;
@@ -82,8 +89,18 @@ export function DescribeDialog({
 }) {
   const qc = useQueryClient();
   const [step, setStep] = useState<Step>("write");
-  const [text, setText] = useState("");
-  const [mentions, setMentions] = useState<Mention[]>([]);
+  // o texto fica guardado neste dispositivo enquanto se escreve, por pessoa e por quem escreve
+  const draftKey = `descrever:${useSession().data?.user.id ?? ""}:${graph.tree.id}:${person.id}`;
+  const [draft] = useState(() => {
+    const d = readDraft<Draft>(draftKey);
+    return d && typeof d.text === "string" && Array.isArray(d.mentions) ? d : null;
+  });
+  const [restored, setRestored] = useState(!!draft?.text.trim());
+  const [text, setText] = useState(draft?.text ?? "");
+  // menção a alguém que entretanto saiu da árvore passa a pessoa nova
+  const [mentions, setMentions] = useState<Mention[]>(() =>
+    (draft?.mentions ?? []).map((m) => (m.id && !graph.persons.some((p) => p.id === m.id) ? { ...m, id: null } : m)),
+  );
   const [plan, setPlan] = useState<DescribePlan | null>(null);
   const [people, setPeople] = useState<EditablePerson[]>([]);
   const [relOn, setRelOn] = useState<boolean[]>([]);
@@ -94,6 +111,9 @@ export function DescribeDialog({
 
   const byId = useMemo(() => new Map(graph.persons.map((p) => [p.id, p])), [graph.persons]);
   const sent = serializeMentions(text, mentions);
+  const draftValue = useMemo<Draft>(() => ({ text, mentions }), [text, mentions]);
+  // gravado na árvore: o rascunho já não faz falta
+  useAutosave(draftKey, draftValue, !text.trim() || step === "done");
 
   const interpret = useMutation({
     mutationFn: () => api.describe(graph.tree.id, person.id, sent),
@@ -197,6 +217,23 @@ export function DescribeDialog({
               <strong className="text-ink">@</strong> para escolher alguém que já está na árvore.
             </p>
           </div>
+          {restored && text && (
+            <div className="flex items-center gap-2 rounded-2xl bg-brand-soft text-brand px-3 py-2 text-sm">
+              <RotateCcw size={16} className="shrink-0" />
+              <span className="flex-1">Recuperámos o texto que tinha deixado a meio.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setText("");
+                  setMentions([]);
+                  setRestored(false);
+                }}
+                className="shrink-0 font-medium underline underline-offset-2 cursor-pointer"
+              >
+                Começar de novo
+              </button>
+            </div>
+          )}
           <MentionTextarea
             value={text}
             onChange={setText}
@@ -220,6 +257,11 @@ export function DescribeDialog({
             </div>
           )}
           <p className="text-xs text-muted">🎤 Também pode ditar com o microfone do teclado do telemóvel.</p>
+          {text.trim() && (
+            <p className="flex items-center gap-1.5 text-xs text-muted">
+              <Check size={13} className="shrink-0" /> Vai ficando guardado neste dispositivo: se fechar, o texto continua aqui quando voltar.
+            </p>
+          )}
           <ErrorText error={interpret.error} />
           <Button className="w-full h-12 text-base" disabled={text.trim().length < 3} onClick={() => interpret.mutate()}>
             <Sparkles size={18} /> Continuar
