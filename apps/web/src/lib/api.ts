@@ -89,7 +89,6 @@ export const api = {
 
   // livro da família (PDF)
   book: (treeId: string) => req<BookStatus>("GET", `/trees/${treeId}/book`),
-  buildBook: (treeId: string) => req<BookStatus>("POST", `/trees/${treeId}/book`),
 
   joinLink: (treeId: string) => req<{ url: string; role: "editor" | "viewer" }>("GET", `/trees/${treeId}/join-link`),
   updateJoinLink: (treeId: string, body: { role?: "editor" | "viewer"; regenerate?: boolean }) =>

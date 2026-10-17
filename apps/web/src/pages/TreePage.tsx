@@ -512,19 +512,13 @@ const editionDate = (iso: string) =>
 
 /** Livro da família em PDF: a edição mais recente para abrir/imprimir e as anteriores. */
 function BookDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => void }) {
-  const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["book", tree.id],
     queryFn: () => api.book(tree.id),
     // enquanto está a ser preparada, vai vendo se já ficou pronta
     refetchInterval: (query) => (query.state.data?.building ? 4000 : false),
   });
-  const build = useMutation({
-    mutationFn: () => api.buildBook(tree.id),
-    onSuccess: (s) => qc.setQueryData(["book", tree.id], s),
-  });
   const [latest, ...older] = q.data?.editions ?? [];
-  const isOwner = tree.role === "owner";
   return (
     <Modal title="Livro da família" onClose={onClose}>
       <div className="space-y-4">
@@ -568,12 +562,6 @@ function BookDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => void 
               </p>
             )}
             {q.data.error && !q.data.building && <p className="text-sm text-danger">{q.data.error}</p>}
-            {isOwner && !q.data.building && (
-              <Button variant="secondary" className="w-full" onClick={() => build.mutate()} disabled={build.isPending}>
-                Preparar uma edição agora
-              </Button>
-            )}
-            <ErrorText error={build.error} />
             {older.length > 0 && (
               <details className="text-sm">
                 <summary className="cursor-pointer text-muted">Edições anteriores</summary>

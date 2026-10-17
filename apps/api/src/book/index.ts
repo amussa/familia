@@ -1,7 +1,7 @@
 /**
  * Livro da família em PDF: gera uma edição (Typst), guarda-a em UPLOAD_DIR/livros e, todos os dias
  * às 23h30 de Maputo, gera uma nova para cada árvore que teve alterações desde a última edição.
- * No máximo uma por dia: se o dono já preparou uma nesse dia, as alterações seguintes vão para a do dia seguinte.
+ * Só assim: não há forma de pedir uma edição a qualquer hora (cada edição pode gastar pedidos à IA).
  */
 import type { BookStatus } from "@familia/shared";
 import { and, asc, desc, eq, gt, isNotNull, lte, sql } from "drizzle-orm";
@@ -70,11 +70,11 @@ export async function editionFile(treeId: string, editionId: string) {
 }
 
 /** Gera uma edição nova (uma de cada vez por árvore). Devolve o id, ou null se a árvore estiver vazia. */
-export function buildEdition(treeId: string, trigger: "daily" | "manual", userId: string | null = null) {
+function buildEdition(treeId: string) {
   const running = building.get(treeId);
   if (running) return running;
   failures.delete(treeId);
-  const job = generate(treeId, trigger, userId)
+  const job = generate(treeId)
     .catch((e) => {
       failures.set(treeId, "Não foi possível gerar o livro. Tente de novo mais tarde.");
       console.error("Livro: falhou a geração", e);
@@ -85,7 +85,7 @@ export function buildEdition(treeId: string, trigger: "daily" | "manual", userId
   return job;
 }
 
-async function generate(treeId: string, trigger: "daily" | "manual", userId: string | null) {
+async function generate(treeId: string) {
   const started = Date.now();
   // lida antes dos dados: o que mudar durante a geração entra na edição seguinte
   const sourceAt = (await changedSinceEdition(treeId)) ?? (await lastEdition(treeId))?.sourceAt ?? new Date();
@@ -128,7 +128,7 @@ async function generate(treeId: string, trigger: "daily" | "manual", userId: str
     const file = path.join("livros", treeId, `${id}.pdf`);
     await mkdir(path.join(env.UPLOAD_DIR, "livros", treeId), { recursive: true });
     await writeFile(path.join(env.UPLOAD_DIR, file), pdf);
-    await db.insert(bookEditions).values({ id, treeId, file, bytes: pdf.length, pages, persons: graph.persons.length, sourceAt, trigger, createdBy: userId });
+    await db.insert(bookEditions).values({ id, treeId, file, bytes: pdf.length, pages, persons: graph.persons.length, sourceAt, trigger: "daily" });
     await prune(treeId);
     console.log(`Livro: edição ${id} (${pages} páginas, ${graph.persons.length} pessoas) em ${Math.round((Date.now() - started) / 1000)}s`);
     return id;
@@ -165,7 +165,7 @@ async function dailyRun(upTo: Date) {
     const last = await lastEdition(t.id);
     if (last && maputoDay(last.createdAt) === maputoDay(upTo)) continue;
     if (!(await changedSinceEdition(t.id, upTo))) continue;
-    await buildEdition(t.id, "daily").catch(() => {});
+    await buildEdition(t.id).catch(() => {});
   }
 }
 

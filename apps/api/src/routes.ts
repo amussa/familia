@@ -51,7 +51,7 @@ import {
 } from "./db/schema";
 import { env } from "./env";
 import { aiEnabled, checkRate, interpret, MODEL } from "./ai";
-import { bookStatus, buildEdition, editionFile } from "./book";
+import { bookStatus, editionFile } from "./book";
 import { pushPublicKey, removeSubscription, saveSubscription, sendTest } from "./push";
 import { applyRelation, badRequest, cleanupUnions, loadFacts, loadGraph, relationExists, removeRelation } from "./graph";
 
@@ -735,15 +735,6 @@ export const api = new Hono<AppEnv>()
     const treeId = c.req.param("id");
     await requireRole(c.var.user.id, treeId, "viewer");
     return c.json(await bookStatus(treeId));
-  })
-
-  /** Gera já uma edição nova (normalmente é gerada no fim de cada dia com alterações). */
-  .post("/trees/:id/book", async (c) => {
-    const treeId = c.req.param("id");
-    await requireRole(c.var.user.id, treeId, "owner");
-    // demora (a IA escreve os textos novos): o estado diz quando estiver pronta
-    void buildEdition(treeId, "manual", c.var.user.id).catch(() => {});
-    return c.json(await bookStatus(treeId), 202);
   })
 
   .get("/trees/:id/book/:editionId", async (c) => {
