@@ -1,6 +1,6 @@
 import { displayIdentifier, type TreeSummary } from "@familia/shared";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, BellRing, BookHeart, Check, Send, ChevronDown, Copy, Download, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users, Waypoints } from "lucide-react";
+import { Bell, BellOff, BellRing, BookHeart, CalendarDays, Check, Send, ChevronDown, Copy, Download, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users, Waypoints } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, ErrorText, Field, Input, Logo, Modal, Segmented, cx } from "../components/ui";
 import { api, bookUrl, whatsappUrl } from "../lib/api";
@@ -28,6 +28,8 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const format = DEFAULT_FORMAT;
   const [showRename, setShowRename] = useState(false);
   const [kinship, setKinship] = useState(false);
+  // Datas: aniversários e falecimentos (o diálogo está na árvore, para mostrar lá a pessoa escolhida)
+  const [dates, setDates] = useState(false);
 
   // garante que há uma árvore escolhida (e cria a primeira automaticamente)
   const createTree = useMutation({
@@ -82,6 +84,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
           onMembers={() => setDialog("members")}
           onActivity={() => setDialog("activity")}
           onBook={() => setDialog("book")}
+          onDates={() => setDates(true)}
           onRename={current?.role === "owner" ? () => setShowRename(true) : undefined}
         />
         <div className="flex-1" />
@@ -102,7 +105,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
 
       <main className="flex-1 min-h-0 relative">
         {graph.data ? (
-          <TreeEditor key={graph.data.tree.id} graph={graph.data} format={format} kinshipOpen={kinship} onKinship={setKinship} />
+          <TreeEditor key={graph.data.tree.id} graph={graph.data} format={format} kinshipOpen={kinship} onKinship={setKinship} datesOpen={dates} onDates={setDates} />
         ) : (
           <div className="h-full grid place-items-center text-muted text-sm">
             {graph.error || trees.error ? <ErrorText error={graph.error ?? trees.error} /> : "A carregar a árvore…"}
@@ -133,6 +136,7 @@ function TreeSwitcher({
   onMembers,
   onActivity,
   onBook,
+  onDates,
   onRename,
 }: {
   trees: TreeSummary[];
@@ -141,6 +145,7 @@ function TreeSwitcher({
   onMembers: () => void;
   onActivity: () => void;
   onBook: () => void;
+  onDates: () => void;
   onRename?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -200,6 +205,15 @@ function TreeSwitcher({
             className={menuItem}
           >
             <BookHeart size={15} /> Livro da família
+          </button>
+          <button
+            onClick={() => {
+              onDates();
+              setOpen(false);
+            }}
+            className={menuItem}
+          >
+            <CalendarDays size={15} /> Datas
           </button>
           {onRename && (
             <button

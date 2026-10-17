@@ -26,6 +26,7 @@ import { MobileActionBar } from "./MobileActionBar";
 import { edgeTypes } from "./edges";
 import { DescribeDialog } from "./DescribeDialog";
 import { KinshipDialog, type KinshipPick } from "./KinshipDialog";
+import { DatesDialog } from "./DatesDialog";
 import { kinship, pathHighlight } from "../lib/kinship";
 import { useIsMobile } from "../lib/useIsMobile";
 import { setPreference, usePreference } from "../lib/preferences";
@@ -38,6 +39,9 @@ interface EditorProps {
   /** diálogo Laços aberto (o botão está no cabeçalho) */
   kinshipOpen: boolean;
   onKinship: (open: boolean) => void;
+  /** diálogo Datas aberto (a partir do menu da família) */
+  datesOpen: boolean;
+  onDates: (open: boolean) => void;
 }
 
 /** Espera que o browser pinte o que já está pedido (o aviso de "a desenhar"). */
@@ -51,7 +55,7 @@ export function TreeEditor(props: EditorProps) {
   );
 }
 
-function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
+function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: EditorProps) {
   const rf = useReactFlow();
   const theme = useTheme();
   const canEdit = graph.tree.role !== "viewer";
@@ -419,6 +423,17 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
                 requestAnimationFrame(() =>
                   rf.fitView({ nodes: [...pathHighlight(graph, k).persons].map((id) => ({ id })), padding: 0.3, maxZoom: 1, duration: 500 }),
                 );
+            }}
+          />
+        )}
+
+        {datesOpen && (
+          <DatesDialog
+            graph={graph}
+            onClose={() => onDates(false)}
+            onPick={(id) => {
+              onDates(false);
+              select(id);
             }}
           />
         )}
