@@ -146,7 +146,7 @@ export function Login({ banner }: { banner?: ReactNode }) {
                 <p className="text-sm text-muted">Ainda não tem conta com este {step.isPhone ? "número" : "email"}. Vamos criá-la.</p>
               </div>
               <Field label="O seu nome">
-                <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="ex.: Maria Machava" autoFocus />
+                <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="ex.: Sara Adam" autoFocus />
               </Field>
               <Field label="Escolha uma senha" hint="Qualquer senha serve. Escolha uma fácil de lembrar.">
                 {pwInput("new-password")}

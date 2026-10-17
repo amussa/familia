@@ -91,15 +91,15 @@ export function PersonForm({
     <form onSubmit={submit} className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
         <Field label="Nome">
-          <Input value={v.firstName} onChange={(e) => set("firstName")(e.target.value)} autoFocus={autoFocus} placeholder="ex.: Maria" />
+          <Input value={v.firstName} onChange={(e) => set("firstName")(e.target.value)} autoFocus={autoFocus} placeholder="ex.: Sara" />
         </Field>
         <Field label="Apelido">
-          <Input value={v.lastName} onChange={(e) => set("lastName")(e.target.value)} placeholder="ex.: Machava" />
+          <Input value={v.lastName} onChange={(e) => set("lastName")(e.target.value)} placeholder="ex.: Adam" />
         </Field>
       </div>
       {!compact && (
         <Field label="Alcunha" hint="Como é conhecido/a na família. Aparece no cartão.">
-          <Input value={v.nickname} onChange={(e) => set("nickname")(e.target.value)} placeholder="opcional, ex.: Zinho" />
+          <Input value={v.nickname} onChange={(e) => set("nickname")(e.target.value)} placeholder="opcional, ex.: Dani" />
         </Field>
       )}
       <Segmented value={v.gender} onChange={set("gender")} options={genderOptions} />
