@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -78,7 +79,10 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Janela no ecrã todo: título e fechar numa barra em cima; o conteúdo numa coluna centrada que faz scroll. */
+/**
+ * Janela no ecrã todo: título e fechar numa barra em cima; o conteúdo numa coluna centrada que faz scroll.
+ * Desenhada no body: dentro do cabeçalho (com desfoque) um elemento fixo ficaria preso a ele.
+ */
 export function Modal({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
   const titleId = useId();
   useEffect(() => {
@@ -87,7 +91,7 @@ export function Modal({ title, onClose, children }: { title: ReactNode; onClose:
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex flex-col bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
       role="dialog"
@@ -107,7 +111,8 @@ export function Modal({ title, onClose, children }: { title: ReactNode; onClose:
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl px-5 py-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
