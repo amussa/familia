@@ -803,7 +803,7 @@ export const api = new Hono<AppEnv>()
       .groupBy(sql`coalesce(${auditLog.userId}, ${auditLog.userName})`)
       // fora quem não deixou nada na árvore (ex.: criou alguém por engano e apagou)
       .having(sql`${added} + ${corrected} + ${photos} + ${relations} + ${facts} > 0`)
-      .orderBy(desc(added), desc(corrected), desc(lastAt));
+      .orderBy(desc(lastAt));
     return c.json(rows.map((r) => ({ ...r, lastAt: r.lastAt.toISOString() })) satisfies Contributor[]);
   })
 
