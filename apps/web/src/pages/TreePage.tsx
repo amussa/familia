@@ -1,6 +1,6 @@
 import type { TreeSummary } from "@familia/shared";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users } from "lucide-react";
+import { Check, ChevronDown, Copy, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users, Waypoints } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../components/ui";
 import { api, whatsappUrl } from "../lib/api";
@@ -20,6 +20,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const [share, setShare] = useState<"members" | "activity" | null>(null);
   const [format, setFormat] = useFormat();
   const [showRename, setShowRename] = useState(false);
+  const [kinship, setKinship] = useState(false);
 
   // garante que há uma árvore escolhida (e cria a primeira automaticamente)
   const createTree = useMutation({
@@ -77,13 +78,24 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
         />
         {graph.data && graph.data.persons.length > 0 && <FormatToggle value={format} onChange={setFormat} />}
         <div className="flex-1" />
+        {graph.data && graph.data.persons.length > 1 && (
+          <button
+            onClick={() => setKinship(true)}
+            title="Laços: como duas pessoas são família"
+            aria-label="Laços de família"
+            className="h-9 px-2 sm:px-2.5 shrink-0 flex items-center gap-1.5 rounded-xl text-muted hover:text-ink hover:bg-ink/5 cursor-pointer"
+          >
+            <Waypoints size={17} />
+            <span className="hidden sm:inline text-sm">Laços</span>
+          </button>
+        )}
         <ThemeToggle />
         <UserMenu />
       </header>
 
       <main className="flex-1 min-h-0 relative">
         {graph.data ? (
-          <TreeEditor key={graph.data.tree.id} graph={graph.data} format={format} />
+          <TreeEditor key={graph.data.tree.id} graph={graph.data} format={format} kinshipOpen={kinship} onKinship={setKinship} />
         ) : (
           <div className="h-full grid place-items-center text-muted text-sm">
             {graph.error || trees.error ? <ErrorText error={graph.error ?? trees.error} /> : "A carregar a árvore…"}
@@ -127,7 +139,7 @@ function TreeSwitcher({
     <div className="relative min-w-0">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="relative flex items-center gap-1 h-9 px-2 rounded-xl hover:bg-ink/5 font-semibold min-w-0 cursor-pointer"
+        className="relative flex items-center gap-1 h-9 px-2 rounded-xl hover:bg-ink/5 font-semibold min-w-0 max-w-full cursor-pointer"
       >
         <span className="truncate">{current?.name ?? "…"}</span>
         <ChevronDown size={16} className="shrink-0 text-muted" />

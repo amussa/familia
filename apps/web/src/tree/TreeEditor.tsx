@@ -1,4 +1,4 @@
-import { fullName, nameWithNickname, type Relation, type TreeGraph } from "@familia/shared";
+import { fullName, nameWithNickname, shortName, type Relation, type TreeGraph } from "@familia/shared";
 import {
   Background,
   BackgroundVariant,
@@ -10,7 +10,7 @@ import {
   type Edge,
   type Node,
 } from "@xyflow/react";
-import { LocateFixed, Search, Sparkles, UserPlus } from "lucide-react";
+import { LocateFixed, Search, Sparkles, UserPlus, Waypoints, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
@@ -24,18 +24,28 @@ import { PersonPanel } from "./PersonPanel";
 import { MobileActionBar } from "./MobileActionBar";
 import { edgeTypes } from "./edges";
 import { DescribeDialog } from "./DescribeDialog";
+import { KinshipDialog, type KinshipPick } from "./KinshipDialog";
+import { kinship, pathHighlight } from "../lib/kinship";
 import { useIsMobile } from "../lib/useIsMobile";
 import { setPreference, usePreference } from "../lib/preferences";
 
-export function TreeEditor({ graph, format }: { graph: TreeGraph; format: Format }) {
+interface EditorProps {
+  graph: TreeGraph;
+  format: Format;
+  /** diálogo Laços aberto (o botão está no cabeçalho) */
+  kinshipOpen: boolean;
+  onKinship: (open: boolean) => void;
+}
+
+export function TreeEditor(props: EditorProps) {
   return (
     <ReactFlowProvider>
-      <Editor graph={graph} format={format} />
+      <Editor {...props} />
     </ReactFlowProvider>
   );
 }
 
-function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
+function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
   const rf = useReactFlow();
   const theme = useTheme();
   const canEdit = graph.tree.role !== "viewer";
@@ -56,6 +66,14 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
   // ao mudar de formato: pessoa de referência e onde estava no ecrã, para a vista não "saltar"
   const keepInView = useRef<{ id: string; sx: number; sy: number } | null>(null);
   const prevFormat = useRef(format);
+  // Laços: as duas pessoas escolhidas (ficam para a próxima vez) e o caminho mostrado na árvore
+  const [kin, setKin] = useState<KinshipPick>({ a: null, b: null, blood: false });
+  const [kinShown, setKinShown] = useState(false);
+  const path = useMemo(
+    () => (kinShown && kin.a && kin.b ? kinship(graph, kin.a, kin.b, kin.blood) : null),
+    [kinShown, kin, graph],
+  );
+  const highlight = useMemo(() => path && pathHighlight(graph, path), [path, graph]);
 
   const focusPerson = useCallback(
     (id: string, zoom?: number) => {
@@ -182,6 +200,11 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
   const selected = graph.persons.find((p) => p.id === selectedId) ?? null;
   // linhas da pessoa selecionada (pais, cônjuges, filhos) ficam em destaque e por cima das outras
   const shownEdges = useMemo(() => {
+    if (highlight) {
+      // caminho dos Laços: em destaque, o resto esbatido
+      const on = highlight.edges;
+      return edges.map((e) => ({ ...e, zIndex: on.has(e.id) ? 1 : 0, data: { ...e.data, highlight: on.has(e.id), dim: !on.has(e.id) } }));
+    }
     if (!selectedId) return edges;
     const mine = new Set<string>();
     for (const u of graph.unions) {
@@ -196,9 +219,17 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
       }
     }
     return edges.map((e) => (mine.has(e.id) ? { ...e, zIndex: 1, data: { ...e.data, highlight: true } } : e));
-  }, [edges, selectedId, graph.unions]);
+  }, [edges, selectedId, graph.unions, highlight]);
 
-  const shownNodes = useMemo(() => nodes.map((n) => (n.type === "person" ? { ...n, selected: n.id === selectedId } : n)), [nodes, selectedId]);
+  const shownNodes = useMemo(
+    () =>
+      nodes.map((n) => {
+        const m = n.type === "person" ? { ...n, selected: n.id === selectedId } : n;
+        const off = highlight && (n.type === "person" ? !highlight.persons.has(n.id) : n.type === "union" && !highlight.unions.has(n.id));
+        return off ? { ...m, style: { opacity: 0.3 } } : m;
+      }),
+    [nodes, selectedId, highlight],
+  );
 
   const actions = useMemo<TreeActions>(
     () => ({
@@ -222,6 +253,11 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
   const closeSelection = () => {
     setSelectedId(null);
     setDetails(false);
+  };
+  // ao abrir os Laços: a pessoa selecionada (ou a da última vez, ou a principal) e a outra da última vez
+  const kinDefaults = (): KinshipPick => {
+    const a = selectedId ?? kin.a ?? graph.tree.rootPersonId;
+    return { a, b: kin.b === a ? kin.a : kin.b, blood: kin.blood && a === kin.a };
   };
 
   return (
@@ -276,12 +312,54 @@ function Editor({ graph, format }: { graph: TreeGraph; format: Format }) {
         )}
 
 
-        {graph.persons.length > 0 && canEdit && !selected && (
+        {graph.persons.length > 0 && canEdit && !selected && !path && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
             <div className="text-xs text-muted bg-card/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
               {isMobile ? "Toque" : "Clique"} numa pessoa para adicionar familiares
             </div>
           </div>
+        )}
+
+        {path && !selected && (
+          <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-3 z-10 flex justify-center pointer-events-none">
+            <div className="pointer-events-auto flex items-center gap-2 max-w-full bg-card border border-brand/40 rounded-full shadow-lg pl-4 pr-1 py-1 text-sm">
+              <Waypoints size={16} className="text-brand shrink-0" />
+              <span className="truncate">
+                <b>{shortName(graph.persons.find((p) => p.id === path.b)!)}</b> é {path.bToA} de{" "}
+                <b>{shortName(graph.persons.find((p) => p.id === path.a)!)}</b>
+              </span>
+              <button onClick={() => onKinship(true)} className="shrink-0 h-8 px-3 rounded-full text-brand font-medium hover:bg-brand-soft cursor-pointer">
+                Ver
+              </button>
+              <button
+                onClick={() => setKinShown(false)}
+                className="shrink-0 h-8 w-8 grid place-items-center rounded-full text-muted hover:text-ink hover:bg-ink/5 cursor-pointer"
+                aria-label="Deixar de mostrar o caminho"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {kinshipOpen && (
+          <KinshipDialog
+            graph={graph}
+            initial={kinDefaults()}
+            onChange={setKin}
+            onClose={() => onKinship(false)}
+            onShow={(v) => {
+              setKin(v);
+              setKinShown(true);
+              closeSelection();
+              onKinship(false);
+              const k = v.a && v.b ? kinship(graph, v.a, v.b, v.blood) : null;
+              if (k)
+                requestAnimationFrame(() =>
+                  rf.fitView({ nodes: [...pathHighlight(graph, k).persons].map((id) => ({ id })), padding: 0.3, maxZoom: 1, duration: 500 }),
+                );
+            }}
+          />
         )}
 
         {showNewPerson && (
