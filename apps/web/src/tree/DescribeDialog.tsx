@@ -240,7 +240,7 @@ export function DescribeDialog({
             mentions={mentions}
             onMentionsChange={setMentions}
             persons={graph.persons}
-            placeholder={`Ex.: Os pais ${person.gender === "female" ? "dela" : "dele"} são o Daniel e a Sara. Nasceu na Beira, foi professor e adorava futebol. Casou com a Nadia e têm dois filhos, o Adam e a Lina.`}
+            placeholder={`Ex.: Os pais ${person.gender === "female" ? "dela" : "dele"} são o Daniel e a Sara. Nasceu na Beira, foi professor e jogava futebol. Casou com a Nadia e têm dois filhos, o Adam e a Mariam.`}
           />
           {!text && (
             <div className="flex flex-wrap gap-2">
