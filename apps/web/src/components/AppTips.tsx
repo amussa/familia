@@ -1,10 +1,14 @@
 import { Bell, Share, SquarePlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { enablePush, useInstall, usePush } from "../lib/pwa";
+import { chromeUrl, enablePush, isAndroidNotChrome, useInstall, usePush } from "../lib/pwa";
 import { Button, Logo, Modal } from "./ui";
 
 // "Agora não": a sugestão volta passados 30 dias (escolha deste dispositivo)
-const DISMISSED = { install: "familia:instalar-dispensado", notifications: "familia:notificacoes-dispensado" } as const;
+const DISMISSED = {
+  install: "familia:instalar-dispensado",
+  "open-app": "familia:abrir-app-dispensado",
+  notifications: "familia:notificacoes-dispensado",
+} as const;
 type Tip = keyof typeof DISMISSED;
 
 function dismissedRecently(tip: Tip) {
@@ -20,9 +24,20 @@ function dismissedRecently(tip: Tip) {
 export function useAppTip(isMobile: boolean) {
   const install = useInstall();
   const push = usePush();
-  const [dismissed, setDismissed] = useState(() => ({ install: dismissedRecently("install"), notifications: dismissedRecently("notifications") }));
+  const [dismissed, setDismissed] = useState(() => ({
+    install: dismissedRecently("install"),
+    "open-app": dismissedRecently("open-app"),
+    notifications: dismissedRecently("notifications"),
+  }));
+  // no browser com a app já instalada: lembrar que se abre pelo ícone (um site não abre a app sozinho)
   const tip: Tip | null =
-    isMobile && install.available && !dismissed.install ? "install" : push === "off" && !dismissed.notifications ? "notifications" : null;
+    isMobile && !install.standalone && install.likelyInstalled && !dismissed["open-app"]
+      ? "open-app"
+      : isMobile && install.available && !dismissed.install
+        ? "install"
+        : push === "off" && !dismissed.notifications
+          ? "notifications"
+          : null;
   const dismiss = () => {
     if (!tip) return;
     try {
@@ -38,7 +53,20 @@ export function AppTip({ tip, onDismiss }: { tip: Tip; onDismiss: () => void }) 
   return (
     <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-3 z-10 flex justify-center pointer-events-none">
       <div className="pointer-events-auto w-full max-w-md flex gap-3 rounded-2xl bg-card border border-line shadow-lg p-3">
-        {tip === "install" ? (
+        {tip === "open-app" ? (
+          <>
+            <Logo className="w-11 h-11 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="font-semibold text-sm">A app Família já está instalada</p>
+              <p className="text-sm text-muted">
+                Abra-a pelo ícone <b className="text-ink">Família</b> no ecrã principal: abre num toque e recebe as notificações.
+              </p>
+              <Button variant="secondary" className="h-9 sm:h-9" onClick={onDismiss}>
+                Percebi
+              </Button>
+            </div>
+          </>
+        ) : tip === "install" ? (
           <>
             <Logo className="w-11 h-11 shrink-0" />
             <div className="min-w-0 flex-1 space-y-2">
@@ -56,6 +84,15 @@ export function AppTip({ tip, onDismiss }: { tip: Tip; onDismiss: () => void }) 
               ) : (
                 <>
                   <p className="text-sm text-muted">Fica no ecrã principal do telemóvel e abre-se num toque, como as outras apps.</p>
+                  {isAndroidNotChrome() && (
+                    <p className="text-xs text-muted">
+                      Neste browser fica um atalho. No{" "}
+                      <a href={chromeUrl()} className="text-brand font-medium underline underline-offset-2">
+                        Chrome
+                      </a>{" "}
+                      a app fica completa e os links da família abrem logo nela.
+                    </p>
+                  )}
                   <div className="flex gap-2">
                     <Button className="h-9 sm:h-9" onClick={() => install.install()}>
                       Instalar

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
+import { getPreference, setPreference, usePreference } from "./preferences";
 
 /** App instalada e aberta como app (ecrã principal, janela própria), não num separador do browser. */
 export const isStandalone = () =>
@@ -21,8 +22,44 @@ const subscribe = (l: () => void) => {
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 let installPrompt: InstallPrompt | null = null;
 let justInstalled = false;
+// o Chrome sabe se a app (WebAPK) está instalada; os outros browsers não (o Brave cria só um atalho)
+let chromeSaysInstalled = false;
 
-// o Chrome (Android, computador) oferece a instalação uma vez, cedo: guarda-a para o botão "Instalar"
+export type Platform = "ios" | "android" | "desktop";
+export const platform = (): Platform => (isIOS() ? "ios" : /android/i.test(navigator.userAgent) ? "android" : "desktop");
+
+/**
+ * Android num browser que só instala atalhos (Brave, Mi Browser, Firefox…): no Chrome a app fica completa,
+ * e os links da família abrem logo nela. O Samsung Internet também instala a app a sério.
+ */
+export const isAndroidNotChrome = () =>
+  platform() === "android" &&
+  ("brave" in navigator || /MiuiBrowser|XiaoMi|Firefox|OPR|EdgA|YaBrowser|UCBrowser|HeyTap|VivoBrowser/i.test(navigator.userAgent));
+
+/** Abre esta página no Chrome (Android); sem Chrome, fica onde está. */
+export const chromeUrl = () =>
+  `intent://${location.host}${location.pathname}#Intent;scheme=${location.protocol.slice(0, -1)};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(location.href)};end`;
+
+// a app foi instalada ou aberta como app neste browser há pouco: lembra-se (os separadores do Brave
+// partilham os dados com a app que ele instala, mas ele próprio não sabe que está instalada)
+const LOCAL_INSTALLED = "familia:app-instalada";
+const RECENT_MS = 30 * 86_400_000;
+const recent = (iso: string | null | undefined) => !!iso && Date.now() - Date.parse(iso) < RECENT_MS;
+function rememberHere() {
+  try {
+    localStorage.setItem(LOCAL_INSTALLED, new Date().toISOString());
+  } catch {}
+}
+function installedHereRecently() {
+  try {
+    return recent(localStorage.getItem(LOCAL_INSTALLED));
+  } catch {
+    return false;
+  }
+}
+if (isStandalone()) rememberHere();
+
+// o Chrome oferece a instalação uma vez, cedo: guarda-a para o botão "Instalar"
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   installPrompt = e as InstallPrompt;
@@ -31,19 +68,45 @@ window.addEventListener("beforeinstallprompt", (e) => {
 window.addEventListener("appinstalled", () => {
   installPrompt = null;
   justInstalled = true;
+  rememberHere();
   emit();
 });
+(navigator as Navigator & { getInstalledRelatedApps?: () => Promise<unknown[]> })
+  .getInstalledRelatedApps?.()
+  .then((apps) => {
+    chromeSaysInstalled = apps.length > 0;
+    if (chromeSaysInstalled) emit();
+  })
+  .catch(() => {});
+
+/**
+ * Na app instalada: regista na conta que está instalada neste tipo de aparelho (no máximo uma vez por
+ * dia), para o browser desse aparelho deixar de sugerir a instalação.
+ */
+export function rememberInstall() {
+  if (!isStandalone()) return;
+  const all = getPreference("installedOn") ?? {};
+  const p = platform();
+  if (Date.now() - Date.parse(all[p] ?? "") < 86_400_000) return;
+  setPreference("installedOn", { ...all, [p]: new Date().toISOString() });
+}
 
 export function useInstall() {
   const prompt = useSyncExternalStore(subscribe, () => installPrompt);
-  const installed = useSyncExternalStore(subscribe, () => justInstalled || isStandalone());
+  const standalone = isStandalone();
+  // instalada e a ser usada como app (aqui, ou o browser confirma)
+  const installed = useSyncExternalStore(subscribe, () => justInstalled || standalone || chromeSaysInstalled);
+  const account = usePreference("installedOn");
+  // provavelmente instalada neste aparelho: no browser sugere-se abrir a app, não instalar outra vez
+  const likelyInstalled = installed || installedHereRecently() || recent(account?.[platform()]);
   const ios = isIOS();
   return {
-    installed,
+    standalone,
+    likelyInstalled,
     ios,
-    /** há forma de instalar: o botão do Chrome, ou as instruções no iPhone */
-    available: !installed && (!!prompt || ios),
-    /** abre a instalação do Chrome; false se não houver (no iPhone mostram-se instruções) */
+    /** há forma de instalar: o botão do browser, ou as instruções no iPhone */
+    available: !likelyInstalled && (!!prompt || ios),
+    /** abre a instalação do browser; false se não houver (no iPhone mostram-se instruções) */
     install: async () => {
       if (!installPrompt) return false;
       const p = installPrompt;

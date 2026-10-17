@@ -68,6 +68,13 @@ export const preferencesInput = z
     panelPinned: z.boolean(),
     /** última família aberta */
     lastTreeId: z.string().max(64).nullable(),
+    /**
+     * quando a app instalada foi aberta pela última vez, por tipo de aparelho: no browser desse
+     * aparelho já não se sugere instalar (no iPhone a app e o Safari não partilham dados)
+     */
+    installedOn: z
+      .object({ ios: z.string().max(40), android: z.string().max(40), desktop: z.string().max(40) })
+      .partial(),
   })
   .partial();
 export type Preferences = z.output<typeof preferencesInput>;

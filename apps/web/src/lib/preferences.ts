@@ -15,6 +15,18 @@ const LOCAL: { [K in Key]-?: { key: string; read: (v: string) => Preferences[K] 
   theme: { key: "familia:tema", read: (v) => (v === "light" || v === "dark" ? v : undefined), write: (v) => v },
   panelPinned: { key: "familia:painel-fixo", read: (v) => (v === "1" ? true : v === "0" ? false : undefined), write: (v) => (v ? "1" : "0") },
   lastTreeId: { key: "familia:lastTree", read: (v) => v || undefined, write: (v) => v },
+  installedOn: {
+    key: "familia:instalada-em",
+    read: (v) => {
+      try {
+        const o = JSON.parse(v);
+        return o && typeof o === "object" ? o : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    write: (v) => JSON.stringify(v),
+  },
 };
 const KEYS = Object.keys(LOCAL) as Key[];
 // de quem são as escolhas guardadas neste browser
