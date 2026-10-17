@@ -110,7 +110,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
       </main>
 
       {dialog === "members" && current && <MembersDialog tree={current} onClose={() => setDialog(null)} />}
-      {dialog === "activity" && current && <ActivityDialog treeId={current.id} canEdit={current.role !== "viewer"} onClose={() => setDialog(null)} />}
+      {dialog === "activity" && current && <ActivityDialog treeId={current.id} onClose={() => setDialog(null)} />}
       {showRename && current && (
         <TreeNameDialog
           title="Mudar nome da árvore"
@@ -475,7 +475,7 @@ function MembersDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => vo
 }
 
 /** Actividade da árvore: as alterações recentes e o agradecimento a quem tem construído a árvore. */
-function ActivityDialog({ treeId, canEdit, onClose }: { treeId: string; canEdit: boolean; onClose: () => void }) {
+function ActivityDialog({ treeId, onClose }: { treeId: string; onClose: () => void }) {
   const [tab, setTab] = useState<"recent" | "contributors">("recent");
   return (
     <Modal title="Actividade" onClose={onClose}>
@@ -489,7 +489,7 @@ function ActivityDialog({ treeId, canEdit, onClose }: { treeId: string; canEdit:
           ]}
         />
       </div>
-      {tab === "recent" ? <Activity treeId={treeId} /> : <Contributors treeId={treeId} canEdit={canEdit} />}
+      {tab === "recent" ? <Activity treeId={treeId} /> : <Contributors treeId={treeId} />}
     </Modal>
   );
 }
@@ -598,11 +598,10 @@ function Activity({ treeId }: { treeId: string }) {
 }
 
 /**
- * Agradecimento a quem tem feito a árvore crescer, de quem mexeu em mais pessoas para menos, desde o início
- * (a árvore cresce aos picos: num período curto quase ninguém apareceria).
- * Sem barras nem posições: homenageia quem contribui sem expor quem contribuiu pouco ou nada.
+ * O que cada membro fez na árvore desde o início (a árvore cresce aos picos: num período curto quase
+ * ninguém apareceria). Texto neutro, sem barras nem posições: não expõe quem contribuiu pouco ou nada.
  */
-function Contributors({ treeId, canEdit }: { treeId: string; canEdit: boolean }) {
+function Contributors({ treeId }: { treeId: string }) {
   // debaixo de ["activity", treeId]: as alterações à árvore também atualizam esta lista
   const q = useQuery({
     queryKey: ["activity", treeId, "contributors"],
@@ -619,24 +618,17 @@ function Contributors({ treeId, canEdit }: { treeId: string; canEdit: boolean })
         <p className="text-sm text-muted">Ainda ninguém fez alterações à árvore.</p>
       ) : (
         <>
-          <p className="rounded-2xl bg-brand-soft p-3 text-sm text-ink/80">
-            Obrigado a {q.data.length === 1 ? "quem" : `estas ${q.data.length} pessoas, que`} {q.data.length === 1 ? "tem" : "têm"}{" "}
-            ajudado a construir a árvore
-            {added > 0 && (
-              <>
-                : {q.data.length === 1 ? "acrescentou" : "juntas acrescentaram"}{" "}
-                <span className="font-semibold text-brand">
-                  {added} {added === 1 ? "pessoa" : "pessoas"}
-                </span>
-              </>
-            )}
-            . 💚
-          </p>
+          {added > 0 && (
+            <p className="text-sm">
+              {q.data.length} {q.data.length === 1 ? "membro acrescentou" : "membros acrescentaram"}{" "}
+              {added === 1 ? "a pessoa" : `as ${added} pessoas`} da árvore.
+            </p>
+          )}
           <ol className="space-y-3">
             {q.data.map((c) => {
               const parts = [
-                c.added && `${c.added} ${c.added === 1 ? "adicionada" : "adicionadas"}`,
-                c.corrected && `${c.corrected} ${c.corrected === 1 ? "corrigida" : "corrigidas"}`,
+                c.added && `${c.added} ${c.added === 1 ? "adição" : "adições"}`,
+                c.corrected && `${c.corrected} ${c.corrected === 1 ? "correcção" : "correcções"}`,
                 c.relations && `${c.relations} ${c.relations === 1 ? "ligação" : "ligações"}`,
                 c.photos && `${c.photos} ${c.photos === 1 ? "foto" : "fotos"}`,
                 c.facts && `${c.facts} ${c.facts === 1 ? "facto" : "factos"}`,
@@ -658,8 +650,7 @@ function Contributors({ treeId, canEdit }: { treeId: string; canEdit: boolean })
             })}
           </ol>
           <p className="text-xs text-muted">
-            Cada pessoa da árvore conta como adicionada para quem a acrescentou; corrigir, ligar e pôr fotos também conta.
-            {canEdit && " Sabe de alguém que falta, uma data ou uma foto? Toque numa pessoa da árvore e acrescente: cada detalhe ajuda."}
+            A árvore é feita em conjunto: muitas pessoas foram acrescentadas por um membro e completadas por outros.
           </p>
         </>
       )}
