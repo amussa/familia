@@ -24,6 +24,9 @@ let installPrompt: InstallPrompt | null = null;
 let justInstalled = false;
 // o Chrome sabe se a app (WebAPK) está instalada; os outros browsers não (o Brave cria só um atalho)
 let chromeSaysInstalled = false;
+// um browser que instala a app a sério (Chrome, Edge, Samsung…) só oferece a instalação quando ela
+// não está instalada: aí a memória de uma instalação (entretanto apagada) não conta
+let offerMeansNotInstalled = false;
 
 export type Platform = "ios" | "android" | "desktop";
 export const platform = (): Platform => (isIOS() ? "ios" : /android/i.test(navigator.userAgent) ? "android" : "desktop");
@@ -50,6 +53,11 @@ function rememberHere() {
     localStorage.setItem(LOCAL_INSTALLED, new Date().toISOString());
   } catch {}
 }
+function forgetHere() {
+  try {
+    localStorage.removeItem(LOCAL_INSTALLED);
+  } catch {}
+}
 function installedHereRecently() {
   try {
     return recent(localStorage.getItem(LOCAL_INSTALLED));
@@ -63,6 +71,11 @@ if (isStandalone()) rememberHere();
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   installPrompt = e as InstallPrompt;
+  // o Brave e afins oferecem sempre (até com o atalho instalado): só nos outros a oferta diz alguma coisa
+  if (!isAndroidNotChrome()) {
+    offerMeansNotInstalled = true;
+    forgetHere();
+  }
   emit();
 });
 window.addEventListener("appinstalled", () => {
@@ -98,14 +111,18 @@ export function useInstall() {
   const installed = useSyncExternalStore(subscribe, () => justInstalled || standalone || chromeSaysInstalled);
   const account = usePreference("installedOn");
   // provavelmente instalada neste aparelho: no browser sugere-se abrir a app, não instalar outra vez
-  const likelyInstalled = installed || installedHereRecently() || recent(account?.[platform()]);
+  const likelyInstalled = installed || (!offerMeansNotInstalled && (installedHereRecently() || recent(account?.[platform()])));
   const ios = isIOS();
   return {
     standalone,
     likelyInstalled,
     ios,
-    /** há forma de instalar: o botão do browser, ou as instruções no iPhone */
+    /** sugerir instalar: há forma de o fazer e a app não parece instalada */
     available: !likelyInstalled && (!!prompt || ios),
+    /** o browser deixa instalar (ou reinstalar) daqui: botão do browser, ou instruções no iPhone */
+    canInstall: !standalone && !justInstalled && (!!prompt || ios),
+    /** o browser oferece a instalação com um botão (não no iPhone) */
+    canPrompt: !!prompt,
     /** abre a instalação do browser; false se não houver (no iPhone mostram-se instruções) */
     install: async () => {
       if (!installPrompt) return false;
@@ -128,6 +145,8 @@ export function useInstall() {
 export type PushState = "on" | "off" | "denied" | "needs-install" | "unsupported";
 let pushState: PushState | null = null;
 let serverKey: string | null | undefined;
+// a última tentativa de ativar falhou (o browser não conseguiu subscrever)
+let pushFailed = false;
 
 const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
@@ -157,20 +176,30 @@ export async function refreshPush() {
 /** Pede autorização (tem de ser num toque da pessoa) e subscreve este dispositivo. */
 export async function enablePush() {
   if (!serverKey || !supported()) return refreshPush();
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") return setPushState(permission === "denied" ? "denied" : "off");
-  const reg = await navigator.serviceWorker.ready;
-  const key = base64UrlToBytes(serverKey);
-  let sub = await reg.pushManager.getSubscription();
-  // subscrita com outra chave (o servidor mudou de chaves): refaz
-  if (sub && !sameKey(sub.options.applicationServerKey, key)) {
-    await sub.unsubscribe();
-    sub = null;
+  pushFailed = false;
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") return setPushState(permission === "denied" ? "denied" : "off");
+    const reg = await navigator.serviceWorker.ready;
+    const key = base64UrlToBytes(serverKey);
+    let sub = await reg.pushManager.getSubscription();
+    // subscrita com outra chave (o servidor mudou de chaves): refaz
+    if (sub && !sameKey(sub.options.applicationServerKey, key)) {
+      await sub.unsubscribe();
+      sub = null;
+    }
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await api.pushSubscribe(sub.toJSON());
+    return setPushState("on");
+  } catch (e) {
+    console.error("Notificações:", e);
+    pushFailed = true;
+    return setPushState(Notification.permission === "denied" ? "denied" : "off");
   }
-  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  await api.pushSubscribe(sub.toJSON());
-  return setPushState("on");
 }
+
+/** A última tentativa de ativar as notificações falhou. */
+export const usePushFailed = () => useSyncExternalStore(subscribe, () => pushFailed);
 
 /** Deixa de receber neste dispositivo (também ao sair da conta). */
 export async function disablePush() {

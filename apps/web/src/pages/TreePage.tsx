@@ -9,7 +9,7 @@ import { getPreference, setPreference } from "../lib/preferences";
 import { HistoryList } from "../components/History";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { InstallHelp } from "../components/AppTips";
-import { disablePush, enablePush, refreshPush, sendTestPush, useInstall, usePush } from "../lib/pwa";
+import { disablePush, enablePush, refreshPush, sendTestPush, useInstall, usePush, usePushFailed } from "../lib/pwa";
 import { FormatToggle, useFormat } from "../tree/format";
 import { TreeEditor } from "../tree/TreeEditor";
 
@@ -247,6 +247,7 @@ function UserMenu() {
   const menu = useMenuDismiss(open, setOpen);
   const install = useInstall();
   const push = usePush();
+  const pushFailed = usePushFailed();
   const [installHelp, setInstallHelp] = useState(false);
   // notificação de teste: a enviar / resultado
   const [test, setTest] = useState<"sending" | "sent" | "failed" | null>(null);
@@ -276,7 +277,7 @@ function UserMenu() {
             </span>
           </div>
           <div className="h-px bg-line my-1" />
-          {install.available && (
+          {install.canInstall && (
             <button
               onClick={async () => {
                 setOpen(false);
@@ -313,6 +314,7 @@ function UserMenu() {
               <Bell size={15} /> Ativar notificações
             </button>
           )}
+          {push === "off" && pushFailed && <p className="px-3 pb-2 text-xs text-danger">Não foi possível ativar neste browser.</p>}
           {push === "needs-install" && (
             <button
               onClick={() => {
@@ -327,7 +329,11 @@ function UserMenu() {
           {push === "denied" && (
             <div className="flex items-start gap-2 px-3 py-2.5 text-sm text-muted">
               <BellOff size={15} className="mt-0.5 shrink-0" />
-              <span>Notificações bloqueadas. Pode ativá-las nas definições do browser.</span>
+              <span>
+                {install.standalone
+                  ? "Notificações bloqueadas. Ative-as nas definições do telemóvel, nas notificações da app."
+                  : "Notificações bloqueadas. Toque no ícone ao lado do endereço (familia.app.co.mz) e permita as notificações."}
+              </span>
             </div>
           )}
           <button

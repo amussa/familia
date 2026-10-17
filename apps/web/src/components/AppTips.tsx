@@ -1,6 +1,6 @@
 import { Bell, Share, SquarePlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { chromeUrl, enablePush, isAndroidNotChrome, useInstall, usePush } from "../lib/pwa";
+import { chromeUrl, enablePush, isAndroidNotChrome, useInstall, usePush, usePushFailed } from "../lib/pwa";
 import { Button, Logo, Modal } from "./ui";
 
 // "Agora não": a sugestão volta passados 30 dias (escolha deste dispositivo)
@@ -50,6 +50,7 @@ export function useAppTip(isMobile: boolean) {
 
 export function AppTip({ tip, onDismiss }: { tip: Tip; onDismiss: () => void }) {
   const install = useInstall();
+  const pushFailed = usePushFailed();
   return (
     <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-3 z-10 flex justify-center pointer-events-none">
       <div className="pointer-events-auto w-full max-w-md flex gap-3 rounded-2xl bg-card border border-line shadow-lg p-3">
@@ -57,10 +58,19 @@ export function AppTip({ tip, onDismiss }: { tip: Tip; onDismiss: () => void }) 
           <>
             <Logo className="w-11 h-11 shrink-0" />
             <div className="min-w-0 flex-1 space-y-2">
-              <p className="font-semibold text-sm">A app Família já está instalada</p>
+              <p className="font-semibold text-sm">Use a app Família</p>
               <p className="text-sm text-muted">
                 Abra-a pelo ícone <b className="text-ink">Família</b> no ecrã principal: abre num toque e recebe as notificações.
               </p>
+              {/* a memória pode estar errada (o Brave não avisa quando se apaga o atalho) */}
+              {install.canPrompt && (
+                <p className="text-xs text-muted">
+                  Já não a tem no telemóvel?{" "}
+                  <button onClick={() => install.install()} className="text-brand font-medium underline underline-offset-2 cursor-pointer">
+                    Instalar outra vez
+                  </button>
+                </p>
+              )}
               <Button variant="secondary" className="h-9 sm:h-9" onClick={onDismiss}>
                 Percebi
               </Button>
@@ -113,6 +123,7 @@ export function AppTip({ tip, onDismiss }: { tip: Tip; onDismiss: () => void }) 
             <div className="min-w-0 flex-1 space-y-2">
               <p className="font-semibold text-sm">Receber notificações?</p>
               <p className="text-sm text-muted">Saiba quando alguém da família acrescenta ou corrige pessoas na árvore.</p>
+              {pushFailed && <p className="text-xs text-danger">Não foi possível ativar neste browser. Tente outra vez, ou use o Chrome.</p>}
               <div className="flex gap-2">
                 <Button className="h-9 sm:h-9" onClick={() => enablePush()}>
                   Ativar
