@@ -5,6 +5,7 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "exports": { ".": "./src/index.ts", "./generations": "./src/generations.ts" },
   "scripts": { "typecheck": "tsc -p ." },
   "dependencies": { "zod": "^4.6.7" }
 }

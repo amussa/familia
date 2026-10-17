@@ -3,6 +3,7 @@
  * docs/desenho-da-arvore.md — mantenha esse documento atualizado ao mudar este ficheiro.
  */
 import type { Person, Union } from "@familia/shared";
+import { impossibleChildLinks } from "@familia/shared/generations";
 
 
 
@@ -81,14 +82,25 @@ function relativeGenerations(persons: Person[], unions: Union[]) {
 /**
  * Atribui uma geração a cada pessoa: parte das gerações relativas e só corrige o que for
  * impossível (um filho tem de ficar abaixo dos pais; cônjuges na mesma linha).
- * Só aumenta valores, por isso termina; o limite protege contra dados inconsistentes.
+ * Ligações de filiação impossíveis (alguém acima e abaixo da mesma pessoa) não contam aqui.
  */
 export function generations(persons: Person[], unions: Union[]) {
+  const bad = impossibleChildLinks(unions);
+  if (bad.size)
+    unions = unions.map((u) => (u.children.some((c) => bad.has(`${u.id}:${c}`)) ? { ...u, children: u.children.filter((c) => !bad.has(`${u.id}:${c}`)) } : u));
+  // sem ciclos impossíveis termina sempre; a descida dos pais pode não terminar (ex.: o único filho
+  // casado com um sobrinho) e, nesse caso, fica de fora em vez de empurrar um ramo para o fundo
+  return settleGenerations(persons, unions, true) ?? settleGenerations(persons, unions, false)!;
+}
+
+/** Corrige as gerações relativas até estabilizarem; null se não estabilizarem (só com `descend`). */
+function settleGenerations(persons: Person[], unions: Union[], descend: boolean) {
   const gen = relativeGenerations(persons, unions);
   const get = (id: string | null) => (id ? (gen.get(id) ?? 0) : 0);
   const partnersOf = (u: Union) => [u.partnerA, u.partnerB].filter((p): p is string => !!p);
 
-  for (let iter = 0, changed = true; changed && iter < persons.length * 4 + 10; iter++) {
+  let changed = true;
+  for (let iter = 0; changed && iter < persons.length * 4 + 10; iter++) {
     changed = false;
     const raise = (id: string, v: number) => {
       if (get(id) < v) {
@@ -104,7 +116,7 @@ export function generations(persons: Person[], unions: Union[]) {
         ps.forEach((p) => raise(p, pg));
         u.children.forEach((c) => raise(c, pg + 1));
         // pais "descem" até ficarem logo acima do filho mais alto
-        if (u.children.length) {
+        if (descend && u.children.length) {
           const cg = Math.min(...u.children.map(get));
           ps.forEach((p) => raise(p, cg - 1));
         }
@@ -115,7 +127,7 @@ export function generations(persons: Person[], unions: Union[]) {
       }
     }
   }
-  return gen;
+  return changed && descend ? null : gen;
 }
 
 export function unionGeneration(u: Union, gen: Map<string, number>) {

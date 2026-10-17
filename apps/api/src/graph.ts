@@ -1,4 +1,4 @@
-import type { Person, Relation, RelationInput, TreeGraph, Union } from "@familia/shared";
+import { impossibleChildLinks, type Person, type Relation, type RelationInput, type TreeGraph, type Union } from "@familia/shared";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import type { Db, Tx } from "./db";
@@ -198,6 +198,7 @@ export async function applyRelation(tx: Tx, treeId: string, input: RelationInput
 
   await cleanupUnions(tx, treeId);
   await assertAcyclic(tx, treeId);
+  await assertDrawable(tx, treeId, current);
   return other;
 }
 
@@ -222,17 +223,25 @@ export async function relationExists(tx: Executor, treeId: string, who: string, 
 /**
  * Desfaz uma relação concreta: `otherId` é `relation` de `personId`
  * (ex.: relation "parent" → otherId é pai/mãe de personId).
+ * Com `wholeUnion`, quem era filho/a sai da união toda, sem ficar com o outro progenitor.
  */
-export async function removeRelation(tx: Tx, treeId: string, personId: string, otherId: string, relation: Relation) {
+export async function removeRelation(
+  tx: Tx,
+  treeId: string,
+  personId: string,
+  otherId: string,
+  relation: Relation,
+  { wholeUnion = false } = {},
+) {
   const { unions: current } = await loadGraph(tx, treeId);
   const g = new Graph(current);
 
   switch (relation) {
     case "parent":
-      await detachParent(tx, treeId, g, personId, otherId);
+      await detachParent(tx, treeId, g, personId, otherId, wholeUnion);
       break;
     case "child":
-      await detachParent(tx, treeId, g, otherId, personId);
+      await detachParent(tx, treeId, g, otherId, personId, wholeUnion);
       break;
     case "partner": {
       // os filhos em comum ficam com personId
@@ -256,12 +265,17 @@ export async function removeRelation(tx: Tx, treeId: string, personId: string, o
   await assertAcyclic(tx, treeId);
 }
 
-/** Retira `parentId` dos pais de `childId`, sem mexer nos irmãos nem no outro progenitor. */
-async function detachParent(tx: Tx, treeId: string, g: Graph, childId: string, parentId: string) {
+/**
+ * Retira `parentId` dos pais de `childId`, sem mexer nos irmãos nem no outro progenitor.
+ * Com `wholeUnion`, o filho perde também o outro progenitor.
+ */
+async function detachParent(tx: Tx, treeId: string, g: Graph, childId: string, parentId: string, wholeUnion: boolean) {
   const u = g.parentUnion(childId);
   if (!u || (u.partnerA !== parentId && u.partnerB !== parentId)) badRequest("Relação não encontrada");
   const remaining = u.partnerA === parentId ? u.partnerB : u.partnerA;
-  if (u.children.length === 1) {
+  if (wholeUnion) {
+    await tx.delete(unionChildren).where(and(eq(unionChildren.unionId, u.id), eq(unionChildren.childId, childId)));
+  } else if (u.children.length === 1) {
     // filho único desta união: basta tirar o progenitor errado
     const slot = u.partnerA === parentId ? { partnerA: null } : { partnerB: null };
     await tx.update(unions).set(slot).where(eq(unions.id, u.id));
@@ -296,6 +310,17 @@ export async function assertAcyclic(tx: Executor, treeId: string) {
   };
   for (const id of parents.keys())
     if (visit(id)) badRequest("Esta ligação criaria um ciclo: alguém ficaria antepassado de si próprio");
+}
+
+/**
+ * Ninguém pode ficar ao mesmo tempo acima e abaixo da mesma pessoa (ex.: filha da mulher do próprio
+ * filho): o desenho não tem gerações possíveis. Só recusa problemas novos, para uma árvore que já
+ * tenha um continuar editável (e poder ser corrigida).
+ */
+async function assertDrawable(tx: Executor, treeId: string, before: Union[]) {
+  const { unions: after } = await loadGraph(tx, treeId);
+  if (impossibleChildLinks(after).size > impossibleChildLinks(before).size)
+    badRequest("Esta ligação não é possível: alguém ficaria ao mesmo tempo acima e abaixo da mesma pessoa na árvore (por exemplo, filho/a do cônjuge do próprio filho)");
 }
 
 /** O mesmo casal só tem uma união: duplicados são fundidos e os filhos juntam-se. */

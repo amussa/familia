@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export { impossibleChildLinks } from "./generations";
+
 export const GENDERS = ["male", "female", "unknown"] as const;
 export const ROLES = ["owner", "editor", "viewer"] as const;
 export const RELATIONS = ["parent", "partner", "child", "sibling"] as const;

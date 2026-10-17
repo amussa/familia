@@ -33,6 +33,13 @@ irmãos. Nesses casos aceita-se uma linha mais longa ou um cruzamento.
 - Se houver um casamento entre pessoas de gerações diferentes, o cálculo relativo não é
   consistente. Um ajuste final garante que os cônjuges ficam na mesma linha e que um filho fica
   sempre abaixo dos pais.
+- **Ligações impossíveis** (`impossibleChildLinks()`, em `packages/shared/src/generations.ts`): se alguém ficasse ao
+  mesmo tempo acima e abaixo da mesma pessoa (por exemplo, filha da mulher do próprio filho), não há
+  gerações possíveis. Essa ligação a um filho não conta para as gerações (os casais ganham; entre
+  ligações a filhos, cede a que vem mais tarde nos dados). O servidor recusa criar ligações novas
+  destas. Antes desta regra, o ajuste final descia um ramo inteiro milhares de linhas, para o fundo.
+- Os pais sem antepassados descem até ficarem logo acima do filho mais alto. Se isso não estabilizar
+  (por exemplo, o único filho casado com um sobrinho), essa descida fica de fora.
 
 ## 2. Casais
 

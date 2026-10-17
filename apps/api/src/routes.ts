@@ -361,7 +361,9 @@ export const api = new Hono<AppEnv>()
     if (from === to) badRequest("Escolha uma relação diferente");
     await db.transaction(async (tx) => {
       const names = await namesOf(tx, [p.id, otherId]);
-      await removeRelation(tx, p.treeId, p.id, otherId, from);
+      // a ligação pai/mãe ↔ filho estava errada: o filho sai da união toda, porque o outro progenitor
+      // (cônjuge de quem estava como pai/mãe) também não o é (ficaria acima e abaixo da mesma pessoa)
+      await removeRelation(tx, p.treeId, p.id, otherId, from, { wholeUnion: true });
       await applyRelation(tx, p.treeId, { relation: to, personId: p.id, existingId: otherId });
       await audit(tx, {
         treeId: p.treeId,
