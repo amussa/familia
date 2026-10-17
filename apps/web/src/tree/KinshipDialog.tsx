@@ -1,5 +1,5 @@
 import { lifeSpan, nameWithNickname, shortName, type Person, type TreeGraph } from "@familia/shared";
-import { ArrowLeftRight, Heart, MapPinned, Plus, Users } from "lucide-react";
+import { ArrowLeftRight, Heart, MapPinned, Network, Plus, Users } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Button, Modal, cx } from "../components/ui";
 import { kinship, moveWord, pathPersons, type Connector, type Kinship } from "../lib/kinship";
@@ -20,6 +20,7 @@ export function KinshipDialog({
   onChange,
   onClose,
   onShow,
+  onPickInTree,
 }: {
   graph: TreeGraph;
   initial: KinshipPick;
@@ -27,6 +28,8 @@ export function KinshipDialog({
   onClose: () => void;
   /** mostrar o caminho na árvore */
   onShow: (v: KinshipPick) => void;
+  /** escolher a pessoa deste lugar tocando-lhe na árvore (o diálogo fecha e volta depois) */
+  onPickInTree: (slot: "a" | "b", v: KinshipPick) => void;
 }) {
   const byId = useMemo(() => new Map(graph.persons.map((p) => [p.id, p])), [graph.persons]);
   const valid = (id: string | null) => (id && byId.has(id) ? id : null);
@@ -58,6 +61,9 @@ export function KinshipDialog({
               Cancelar
             </Button>
           </div>
+          <Button variant="secondary" className="w-full" onClick={() => onPickInTree(picking, pick)}>
+            <Network size={16} /> Escolher na árvore
+          </Button>
           <PersonPicker
             persons={graph.persons.filter((p) => p.id !== (picking === "a" ? b : a))}
             onPick={(p) => {

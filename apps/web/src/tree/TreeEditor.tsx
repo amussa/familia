@@ -10,7 +10,7 @@ import {
   type Edge,
   type Node,
 } from "@xyflow/react";
-import { LoaderCircle, LocateFixed, Search, Sparkles, UserPlus, Waypoints, X } from "lucide-react";
+import { LoaderCircle, LocateFixed, Network, Search, Sparkles, UserPlus, Waypoints, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
@@ -87,12 +87,18 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
   const [kinShown, setKinShown] = useState(false);
   // reaberto pela faixa do caminho: as mesmas duas pessoas
   const [kinReopen, setKinReopen] = useState<KinshipPick | null>(null);
+  // a escolher uma das duas pessoas tocando-lhe na árvore (o diálogo fica fechado até lá)
+  const [kinPicking, setKinPicking] = useState<{ slot: "a" | "b"; pick: KinshipPick } | null>(null);
+  // reaberto pelo botão do cabeçalho a meio da escolha: deixa de escolher
+  useEffect(() => {
+    if (kinshipOpen) setKinPicking(null);
+  }, [kinshipOpen]);
   // quem tem a sessão iniciada, se o nome da conta apontar para uma só pessoa da árvore
   const accountName = useSession().data?.user.name;
   const me = useMemo(() => personForAccount(graph.persons, accountName), [graph.persons, accountName]);
   const path = useMemo(
-    () => (kinShown && kin.a && kin.b ? kinship(graph, kin.a, kin.b, kin.blood) : null),
-    [kinShown, kin, graph],
+    () => (kinShown && !kinPicking && kin.a && kin.b ? kinship(graph, kin.a, kin.b, kin.blood) : null),
+    [kinShown, kinPicking, kin, graph],
   );
   const highlight = useMemo(() => path && pathHighlight(graph, path), [path, graph]);
 
@@ -285,7 +291,20 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
     setSelectedId(id);
     focusPerson(id);
   };
+  // de volta ao diálogo dos Laços, com a pessoa escolhida na árvore (ou sem mudanças, ao cancelar)
+  const endKinPicking = (v: KinshipPick) => {
+    setKin(v);
+    setKinReopen(v);
+    setKinPicking(null);
+    onKinship(true);
+  };
   const tapNode = (id: string) => {
+    if (kinPicking) {
+      const { slot, pick } = kinPicking;
+      // a mesma pessoa não pode estar dos dois lados
+      if (id !== (slot === "a" ? pick.b : pick.a)) endKinPicking({ ...pick, [slot]: id, blood: false });
+      return;
+    }
     setSelectedId(id);
     setDetails(pinned && !isMobile);
     if (isMobile) focusPerson(id);
@@ -315,7 +334,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           nodesDraggable={false}
           nodesConnectable={false}
           onNodeClick={(_, n) => n.type === "person" && tapNode(n.id)}
-          onPaneClick={closeSelection}
+          onPaneClick={() => !kinPicking && closeSelection()}
           zoomOnDoubleClick={false}
           // no computador o scroll (dois dedos no trackpad, roda do rato, Shift+roda) desloca o mapa;
           // o zoom fica no gesto de pinça, em Ctrl/⌘+roda e nos botões
@@ -341,8 +360,8 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
 
         {graph.persons.length > 0 && (
           <div className="absolute top-3 inset-x-3 z-10 flex gap-2 pointer-events-none [&>*]:pointer-events-auto">
-            <SearchBox graph={graph} onPick={select} onLocateRoot={() => graph.tree.rootPersonId && focusPerson(graph.tree.rootPersonId, 1)} />
-            {canEdit && (
+            <SearchBox graph={graph} onPick={kinPicking ? (id) => focusPerson(id) : select} onLocateRoot={() => graph.tree.rootPersonId && focusPerson(graph.tree.rootPersonId, 1)} />
+            {canEdit && !kinPicking && (
               <Button
                 className={cx("ml-auto shrink-0 shadow-md px-3 sm:px-4", selected && details && !isMobile && "md:mr-[388px]")}
                 onClick={() => setShowNewPerson(true)}
@@ -365,9 +384,9 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           </div>
         )}
 
-        {graph.persons.length > 0 && tip && !selected && !path && <AppTip tip={tip} onDismiss={dismissTip} />}
+        {graph.persons.length > 0 && tip && !selected && !path && !kinPicking && <AppTip tip={tip} onDismiss={dismissTip} />}
 
-        {graph.persons.length > 0 && canEdit && !selected && !path && !tip && (
+        {graph.persons.length > 0 && canEdit && !selected && !path && !tip && !kinPicking && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
             <div className="text-xs text-muted bg-card/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
               {isMobile ? "Toque" : "Clique"} numa pessoa para adicionar familiares
@@ -403,6 +422,21 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           </div>
         )}
 
+        {kinPicking && (
+          <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-3 z-10 flex justify-center pointer-events-none">
+            <div className="pointer-events-auto flex items-center gap-2 max-w-full bg-card border border-brand/40 rounded-full shadow-lg pl-4 pr-1 py-1 text-sm">
+              <Network size={16} className="text-brand shrink-0" />
+              <span className="truncate">{isMobile ? "Toque" : "Clique"} numa pessoa na árvore</span>
+              <button
+                onClick={() => endKinPicking(kinPicking.pick)}
+                className="shrink-0 h-8 px-3 rounded-full text-muted font-medium hover:text-ink hover:bg-ink/5 cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
         {kinshipOpen && (
           <KinshipDialog
             graph={graph}
@@ -410,6 +444,11 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
             onChange={setKin}
             onClose={() => {
               setKinReopen(null);
+              onKinship(false);
+            }}
+            onPickInTree={(slot, v) => {
+              setKinPicking({ slot, pick: v });
+              closeSelection();
               onKinship(false);
             }}
             onShow={(v) => {
