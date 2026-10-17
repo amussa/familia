@@ -313,6 +313,9 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
           onNodeClick={(_, n) => n.type === "person" && tapNode(n.id)}
           onPaneClick={closeSelection}
           zoomOnDoubleClick={false}
+          // no computador o scroll (dois dedos no trackpad, roda do rato, Shift+roda) desloca o mapa;
+          // o zoom fica no gesto de pinça, em Ctrl/⌘+roda e nos botões
+          panOnScroll
           minZoom={0.15}
           maxZoom={2}
           proOptions={{ hideAttribution: true }}
