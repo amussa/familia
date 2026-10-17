@@ -129,11 +129,14 @@ export function PersonPicker({ persons, onPick }: { persons: Person[]; onPick: (
   const results = useMemo(() => searchPersons(persons, q).slice(0, 30), [persons, q]);
   return (
     <div className="space-y-2">
-      <div className="relative">
-        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Procurar por nome…" className="pl-9" autoFocus />
+      {/* a procura fica à vista enquanto se percorre a lista */}
+      <div className="sticky top-0 z-10 -mt-2 pt-2 pb-1 bg-card">
+        <div className="relative">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Procurar por nome…" className="pl-9" autoFocus />
+        </div>
       </div>
-      <ul className="max-h-72 overflow-y-auto -mx-1">
+      <ul className="-mx-1">
         {results.map((p) => (
           <li key={p.id}>
             <button

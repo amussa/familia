@@ -186,7 +186,6 @@ export function DescribeDialog({
         )
       }
       onClose={onClose}
-      width="max-w-lg"
     >
       {step === "write" && (
         <div className="space-y-4">

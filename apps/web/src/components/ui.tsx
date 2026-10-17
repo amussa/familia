@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -78,17 +78,9 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Modal({
-  title,
-  onClose,
-  children,
-  width = "max-w-md",
-}: {
-  title: ReactNode;
-  onClose: () => void;
-  children: ReactNode;
-  width?: string;
-}) {
+/** Janela no ecrã todo: título e fechar numa barra em cima; o conteúdo numa coluna centrada que faz scroll. */
+export function Modal({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
+  const titleId = useId();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -96,20 +88,24 @@ export function Modal({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/30 backdrop-blur-[2px] p-0 sm:p-4" onMouseDown={onClose}>
-      <div
-        className={cx("w-full bg-card rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[92vh] overflow-y-auto", width)}
-        onMouseDown={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-      >
-        <div className="flex items-center justify-between px-5 pt-4 pb-2">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-ink/5 cursor-pointer" aria-label="Fechar">
-            <X size={18} />
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
+      <div className="h-14 shrink-0 border-b border-line">
+        <div className="h-full mx-auto w-full max-w-2xl flex items-center gap-2 pl-5 pr-3">
+          <h2 id={titleId} className="flex-1 min-w-0 truncate text-base font-semibold">
+            {title}
+          </h2>
+          <button onClick={onClose} className="shrink-0 p-2 rounded-xl hover:bg-ink/5 cursor-pointer" aria-label="Fechar">
+            <X size={20} />
           </button>
         </div>
-        <div className="px-5 pb-[max(20px,env(safe-area-inset-bottom))]">{children}</div>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="mx-auto w-full max-w-2xl px-5 py-5">{children}</div>
       </div>
     </div>
   );

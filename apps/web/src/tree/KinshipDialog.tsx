@@ -46,7 +46,7 @@ export function KinshipDialog({
   const B = b ? byId.get(b) : undefined;
 
   return (
-    <Modal title="Laços de família" onClose={onClose} width="max-w-lg">
+    <Modal title="Laços de família" onClose={onClose}>
       {picking ? (
         <div className="space-y-2">
           <p className="text-sm text-muted">
