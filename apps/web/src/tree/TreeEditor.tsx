@@ -17,7 +17,8 @@ import { api } from "../lib/api";
 import { personForAccount, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
 import { useTheme } from "../lib/theme";
 import { FORMATS, type Format } from "./format";
-import { layoutTree, PERSON_H, PERSON_W } from "./layout";
+import { layoutTree, PERSON_H, PERSON_W, type LayoutResult } from "./layout";
+import { layoutInWorker } from "./layoutInWorker";
 import { nodeTypes, TreeActionsContext, type TreeActions } from "./nodes";
 import { PersonForm, toFormValues } from "./PersonForm";
 import { PersonPanel } from "./PersonPanel";
@@ -116,13 +117,23 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
         keepInView.current = { id: anchor.id, sx: (anchor.position.x + PERSON_W / 2) * zoom + vx, sy: (anchor.position.y + PERSON_H / 2) * zoom + vy };
     }
     prevFormat.current = format;
+    // desenho que demora: num worker, com o aviso no ecrã e a página a responder;
+    // numa árvore pequena é instantâneo e calcula-se aqui
     const slow = layoutMs.current === null ? graph.persons.length > 80 : layoutMs.current > 250;
     if (slow) setBusy(true);
-    // o cálculo ocupa a página enquanto corre: primeiro deixa o browser mostrar o aviso
+    const abort = new AbortController();
+    // se o browser não correr o worker, o cálculo ocupa a página: primeiro deixa-o mostrar o aviso
     (slow ? afterPaint() : Promise.resolve()).then(async () => {
       if (cancelled) return;
       const started = performance.now();
-      const pos = await layoutTree(graph.persons, graph.unions, FORMATS[format].mode);
+      const req = { persons: graph.persons, unions: graph.unions, mode: FORMATS[format].mode };
+      let pos: LayoutResult;
+      try {
+        pos = slow ? await layoutInWorker(req, abort.signal) : await layoutTree(req.persons, req.unions, req.mode);
+      } catch (e) {
+        if (cancelled) return; // cancelado: já foi pedido um desenho mais recente
+        throw e;
+      }
       layoutMs.current = performance.now() - started;
       if (cancelled) return;
       const linked = new Set(graph.unions.flatMap((u) => [u.partnerA, u.partnerB, ...u.children]));
@@ -184,6 +195,7 @@ function Editor({ graph, format, kinshipOpen, onKinship }: EditorProps) {
     });
     return () => {
       cancelled = true;
+      abort.abort();
     };
   }, [graph, format]);
 
