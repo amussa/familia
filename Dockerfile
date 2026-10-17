@@ -9,9 +9,19 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
+# ---- typst (paginação do livro da família em PDF) ----
+FROM alpine:3.20 AS typst
+ARG TYPST_VERSION=0.15.1
+RUN apk add --no-cache curl xz \
+ && A="$(uname -m)" \
+ && curl -fsSL "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-${A}-unknown-linux-musl.tar.xz" | tar -xJ -C /tmp \
+ && mv "/tmp/typst-${A}-unknown-linux-musl/typst" /usr/local/bin/typst
+
 # ---- runtime ----
 FROM node:22-bookworm-slim
 WORKDIR /app
+# binário estático (musl): corre tal e qual na imagem Debian
+COPY --from=typst /usr/local/bin/typst /usr/local/bin/typst
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/

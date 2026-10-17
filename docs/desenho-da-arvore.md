@@ -21,7 +21,7 @@ irmãos. Nesses casos aceita-se uma linha mais longa ou um cruzamento.
 
 ## 1. Gerações
 
-`relativeGenerations()` e `generations()`
+`relativeGenerations()` e `generations()`, em `packages/shared/src/generations.ts` (também usadas pelo livro da família)
 
 - As gerações são calculadas **por parentesco relativo**, percorrendo a família em todas as
   direções a partir de qualquer pessoa:

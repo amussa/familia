@@ -51,26 +51,14 @@ import {
 } from "./db/schema";
 import { env } from "./env";
 import { aiEnabled, checkRate, interpret, MODEL } from "./ai";
+import { bookStatus, buildEdition, editionFile } from "./book";
 import { pushPublicKey, removeSubscription, saveSubscription, sendTest } from "./push";
-import { applyRelation, badRequest, cleanupUnions, loadGraph, relationExists, removeRelation } from "./graph";
+import { applyRelation, badRequest, cleanupUnions, loadFacts, loadGraph, relationExists, removeRelation } from "./graph";
 
 function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
   const r = schema.safeParse(data);
   if (!r.success) badRequest(r.error.issues[0]?.message ?? "Dados inválidos");
   return r.data;
-}
-
-export async function loadFacts(treeId: string): Promise<PersonFact[]> {
-  const rows = await db.select().from(personFacts).where(eq(personFacts.treeId, treeId)).orderBy(personFacts.createdAt);
-  return rows.map((f) => ({
-    id: f.id,
-    personId: f.personId,
-    kind: f.kind as PersonFact["kind"],
-    text: f.text,
-    period: f.period,
-    place: f.place,
-    createdAt: f.createdAt.toISOString(),
-  }));
 }
 
 async function graphResponse(treeId: string, role: TreeSummary["role"]): Promise<TreeGraph> {
@@ -740,6 +728,35 @@ export const api = new Hono<AppEnv>()
       .returning({ userId: treeMembers.userId });
     if (joined.length) await audit(db, { treeId: inv.treeId, user: c.var.user, action: "member.join", meta: { role: inv.role } });
     return c.json({ treeId: inv.treeId });
+  })
+
+  // ---------- Livro da família (PDF) ----------
+  .get("/trees/:id/book", async (c) => {
+    const treeId = c.req.param("id");
+    await requireRole(c.var.user.id, treeId, "viewer");
+    return c.json(await bookStatus(treeId));
+  })
+
+  /** Gera já uma edição nova (normalmente é gerada no fim de cada dia com alterações). */
+  .post("/trees/:id/book", async (c) => {
+    const treeId = c.req.param("id");
+    await requireRole(c.var.user.id, treeId, "owner");
+    // demora (a IA escreve os textos novos): o estado diz quando estiver pronta
+    void buildEdition(treeId, "manual", c.var.user.id).catch(() => {});
+    return c.json(await bookStatus(treeId), 202);
+  })
+
+  .get("/trees/:id/book/:editionId", async (c) => {
+    const treeId = c.req.param("id");
+    await requireRole(c.var.user.id, treeId, "viewer");
+    const f = await editionFile(treeId, c.req.param("editionId"));
+    if (!f) throw new HTTPException(404, { message: "Edição não encontrada" });
+    const ascii = f.name.normalize("NFD").replace(/[^\x20-\x7e]/g, "").replace(/"/g, "");
+    return c.body(new Uint8Array(f.data), 200, {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+      "Cache-Control": "private, max-age=31536000, immutable",
+    });
   })
 
   // ---------- Histórico ----------

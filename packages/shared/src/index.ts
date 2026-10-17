@@ -456,3 +456,24 @@ export function displayIdentifier(email: string) {
 
 /** Primeiro nome, para botões e títulos curtos ("Aissa Nuro Momade" → "Aissa"). */
 export const shortName = (p: { firstName: string }) => p.firstName.trim().split(/\s+/)[0];
+
+// ---------- Livro da família ----------
+
+export interface BookEdition {
+  id: string;
+  createdAt: string;
+  pages: number;
+  persons: number;
+  bytes: number;
+}
+
+export interface BookStatus {
+  /** mais recente primeiro */
+  editions: BookEdition[];
+  /** está a ser gerada uma edição agora */
+  building: boolean;
+  /** há alterações à árvore depois da última edição (entram na edição do fim do dia) */
+  pendingChanges: boolean;
+  /** a última tentativa de gerar falhou */
+  error: string | null;
+}

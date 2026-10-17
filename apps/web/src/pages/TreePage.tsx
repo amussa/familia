@@ -1,9 +1,9 @@
 import { displayIdentifier, type TreeSummary } from "@familia/shared";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, BellRing, Check, Send, ChevronDown, Copy, Download, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users, Waypoints } from "lucide-react";
+import { Bell, BellOff, BellRing, BookHeart, Check, Send, ChevronDown, Copy, Download, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users, Waypoints } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, ErrorText, Field, Input, Logo, Modal, Segmented, cx } from "../components/ui";
-import { api, whatsappUrl } from "../lib/api";
+import { api, bookUrl, whatsappUrl } from "../lib/api";
 import { signOut, useSession } from "../lib/auth";
 import { getPreference, setPreference } from "../lib/preferences";
 import { HistoryList } from "../components/History";
@@ -21,7 +21,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   const [opened] = useState(() => new URLSearchParams(window.location.search));
   const [treeId, setTreeId] = useState<string | null>(initialTreeId ?? opened.get("arvore") ?? getPreference("lastTreeId") ?? null);
   // diálogo aberto a partir do menu da árvore
-  const [dialog, setDialog] = useState<"members" | "activity" | null>(opened.has("actividade") ? "activity" : null);
+  const [dialog, setDialog] = useState<"members" | "activity" | "book" | null>(opened.has("actividade") ? "activity" : null);
   // notificações neste dispositivo: estado atual, ligado à conta com sessão iniciada
   useEffect(() => void refreshPush(), []);
   // sem escolha de formato na UI (o horizontal e o FormatToggle ficam no código, se voltarem a ser precisos)
@@ -81,6 +81,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
           onPick={setTreeId}
           onMembers={() => setDialog("members")}
           onActivity={() => setDialog("activity")}
+          onBook={() => setDialog("book")}
           onRename={current?.role === "owner" ? () => setShowRename(true) : undefined}
         />
         <div className="flex-1" />
@@ -111,6 +112,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
 
       {dialog === "members" && current && <MembersDialog tree={current} onClose={() => setDialog(null)} />}
       {dialog === "activity" && current && <ActivityDialog treeId={current.id} onClose={() => setDialog(null)} />}
+      {dialog === "book" && current && <BookDialog tree={current} onClose={() => setDialog(null)} />}
       {showRename && current && (
         <TreeNameDialog
           title="Mudar nome da árvore"
@@ -130,6 +132,7 @@ function TreeSwitcher({
   onPick,
   onMembers,
   onActivity,
+  onBook,
   onRename,
 }: {
   trees: TreeSummary[];
@@ -137,6 +140,7 @@ function TreeSwitcher({
   onPick: (id: string) => void;
   onMembers: () => void;
   onActivity: () => void;
+  onBook: () => void;
   onRename?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -187,6 +191,15 @@ function TreeSwitcher({
             className={menuItem}
           >
             <History size={15} /> Actividade
+          </button>
+          <button
+            onClick={() => {
+              onBook();
+              setOpen(false);
+            }}
+            className={menuItem}
+          >
+            <BookHeart size={15} /> Livro da família
           </button>
           {onRename && (
             <button
@@ -490,6 +503,95 @@ function ActivityDialog({ treeId, onClose }: { treeId: string; onClose: () => vo
         />
       </div>
       {tab === "recent" ? <Activity treeId={treeId} /> : <Contributors treeId={treeId} />}
+    </Modal>
+  );
+}
+
+const editionDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("pt-PT", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Maputo" });
+
+/** Livro da família em PDF: a edição mais recente para abrir/imprimir e as anteriores. */
+function BookDialog({ tree, onClose }: { tree: TreeSummary; onClose: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["book", tree.id],
+    queryFn: () => api.book(tree.id),
+    // enquanto está a ser preparada, vai vendo se já ficou pronta
+    refetchInterval: (query) => (query.state.data?.building ? 4000 : false),
+  });
+  const build = useMutation({
+    mutationFn: () => api.buildBook(tree.id),
+    onSuccess: (s) => qc.setQueryData(["book", tree.id], s),
+  });
+  const [latest, ...older] = q.data?.editions ?? [];
+  const isOwner = tree.role === "owner";
+  return (
+    <Modal title="Livro da família" onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-muted">
+          A história da família num PDF para ler e imprimir: todas as pessoas, por gerações, com os factos e detalhes registados, a
+          cronologia e os lugares.
+        </p>
+        {q.error ? (
+          <ErrorText error={q.error} />
+        ) : !q.data ? (
+          <p className="text-sm text-muted">A carregar…</p>
+        ) : (
+          <>
+            {latest ? (
+              <div className="rounded-2xl border border-line p-4 space-y-3">
+                <div>
+                  <p className="font-medium">Edição de {editionDate(latest.createdAt)}</p>
+                  <p className="text-xs text-muted">
+                    {latest.pages} páginas · {latest.persons} pessoas
+                  </p>
+                </div>
+                <a
+                  href={bookUrl(tree.id, latest.id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full h-11 sm:h-10 flex items-center justify-center gap-2 rounded-xl bg-brand text-white text-sm font-medium shadow-sm hover:bg-brand/90"
+                >
+                  <Download size={17} /> Abrir o livro (PDF)
+                </a>
+              </div>
+            ) : (
+              !q.data.building && <p className="text-sm">Ainda não há nenhuma edição. A primeira é preparada às 23h30.</p>
+            )}
+            {q.data.building ? (
+              <p className="text-sm text-muted">A preparar uma edição nova… pode demorar alguns minutos.</p>
+            ) : (
+              <p className="text-xs text-muted">
+                {q.data.pendingChanges && latest
+                  ? "Há alterações na árvore desde esta edição: entram na próxima, preparada às 23h30."
+                  : "Nos dias em que a árvore muda, é preparada uma edição nova às 23h30."}
+              </p>
+            )}
+            {q.data.error && !q.data.building && <p className="text-sm text-danger">{q.data.error}</p>}
+            {isOwner && !q.data.building && (
+              <Button variant="secondary" className="w-full" onClick={() => build.mutate()} disabled={build.isPending}>
+                Preparar uma edição agora
+              </Button>
+            )}
+            <ErrorText error={build.error} />
+            {older.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Edições anteriores</summary>
+                <ul className="mt-2 space-y-1">
+                  {older.map((e) => (
+                    <li key={e.id}>
+                      <a href={bookUrl(tree.id, e.id)} target="_blank" rel="noreferrer" className="flex justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-paper">
+                        <span>{editionDate(e.createdAt)}</span>
+                        <span className="text-muted">{e.pages} páginas</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        )}
+      </div>
     </Modal>
   );
 }

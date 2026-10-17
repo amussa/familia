@@ -281,3 +281,45 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
   usedAt: timestamp("used_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---------- Livro da família ----------
+
+/** Cada PDF gerado do livro da família (um por dia com alterações, ou pedido pelo dono). */
+export const bookEditions = pgTable(
+  "book_editions",
+  {
+    id: id(),
+    treeId: text("tree_id")
+      .notNull()
+      .references(() => trees.id, { onDelete: "cascade" }),
+    /** caminho do PDF dentro de UPLOAD_DIR */
+    file: text("file").notNull(),
+    bytes: integer("bytes").notNull(),
+    pages: integer("pages").notNull(),
+    persons: integer("persons").notNull(),
+    /** última alteração à árvore incluída nesta edição: só há edição nova se houver alterações depois */
+    sourceAt: timestamp("source_at", { withTimezone: true }).notNull(),
+    trigger: text("trigger").notNull(), // daily | manual
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("book_editions_tree_idx").on(t.treeId, t.createdAt)],
+);
+
+/**
+ * Texto do livro escrito pela IA para cada pessoa, a partir das notas e factos. Só é escrito de novo
+ * quando os dados de onde veio mudam (`hash`), para o livro não mudar nem custar a cada edição.
+ */
+export const bookTexts = pgTable("book_texts", {
+  personId: text("person_id")
+    .primaryKey()
+    .references(() => persons.id, { onDelete: "cascade" }),
+  treeId: text("tree_id")
+    .notNull()
+    .references(() => trees.id, { onDelete: "cascade" }),
+  hash: text("hash").notNull(),
+  story: text("story").notNull(),
+  events: jsonb("events").$type<unknown[]>().notNull().default([]),
+  model: text("model").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

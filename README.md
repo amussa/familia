@@ -24,6 +24,15 @@ Em produção as migrações correm automaticamente ao arrancar.
 As regras que decidem onde fica cada pessoa e cada linha (gerações, casais, irmãos, filhos por
 baixo dos pais e prioridades em caso de conflito) estão em [docs/desenho-da-arvore.md](docs/desenho-da-arvore.md).
 
+## Livro da família
+
+PDF para ler e imprimir com toda a árvore (`apps/api/src/book/`): capítulos por geração, cronologia,
+lugares e índice de nomes. `model.ts` organiza os dados, `template.ts` é o modelo [Typst](https://typst.app)
+que os pagina e `writer.ts` pede à IA o texto corrido de quem tem notas ou factos (guardado em
+`book_texts`, só reescrito quando esses dados mudam). Às 23h30 de Maputo é gerada uma edição nova para
+cada árvore com alterações desde a anterior, no máximo uma por dia (`book_editions`, ficheiros em
+`UPLOAD_DIR/livros`, guardam-se as últimas 30). Localmente precisa do `typst` (`brew install typst`); a imagem Docker já o inclui.
+
 ## Modelo
 
 - `persons` — cada pessoa

@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { auth } from "./auth";
+import { startBookSchedule } from "./book";
 import { env } from "./env";
 import { runMigrations } from "./db/migrations";
 import { publicApi } from "./public";
@@ -49,5 +50,8 @@ if (process.env.MIGRATE_ON_START === "true") {
   await runMigrations(process.env.MIGRATIONS_DIR ?? "./drizzle");
   console.log("Migrações aplicadas");
 }
+
+// livro da família: edição nova no fim de cada dia com alterações
+startBookSchedule();
 
 serve({ fetch: app.fetch, port: env.PORT }, (info) => console.log(`API a escutar em :${info.port}`));

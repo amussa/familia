@@ -21,7 +21,7 @@ export const MODEL = "claude-opus-5-5";
 
 let client: Anthropic | null = null;
 export const aiEnabled = () => !!process.env.ANTHROPIC_API_KEY;
-function getClient() {
+export function getClient() {
   if (!aiEnabled()) throw new HTTPException(503, { message: "A descrição por IA não está configurada" });
   return (client ??= new Anthropic());
 }

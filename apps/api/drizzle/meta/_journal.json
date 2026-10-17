@@ -57,6 +57,13 @@
       "when": 1792200324101,
       "tag": "0007_push_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1792270292607,
+      "tag": "0008_book",
+      "breakpoints": true
     }
   ]
 }

@@ -1,8 +1,8 @@
-import { impossibleChildLinks, type Person, type Relation, type RelationInput, type TreeGraph, type Union } from "@familia/shared";
+import { impossibleChildLinks, type Person, type PersonFact, type Relation, type RelationInput, type TreeGraph, type Union } from "@familia/shared";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
-import type { Db, Tx } from "./db";
-import { persons, trees, unionChildren, unions } from "./db/schema";
+import { db, type Db, type Tx } from "./db";
+import { personFacts, persons, trees, unionChildren, unions } from "./db/schema";
 
 type Executor = Db | Tx;
 
@@ -39,6 +39,19 @@ export async function loadGraph(db: Executor, treeId: string) {
       children: byUnion.get(u.id) ?? [],
     })),
   } satisfies Pick<TreeGraph, "persons" | "unions">;
+}
+
+export async function loadFacts(treeId: string): Promise<PersonFact[]> {
+  const rows = await db.select().from(personFacts).where(eq(personFacts.treeId, treeId)).orderBy(personFacts.createdAt);
+  return rows.map((f) => ({
+    id: f.id,
+    personId: f.personId,
+    kind: f.kind as PersonFact["kind"],
+    text: f.text,
+    period: f.period,
+    place: f.place,
+    createdAt: f.createdAt.toISOString(),
+  }));
 }
 
 /** Vista em memória do grafo para validar e decidir ligações. */

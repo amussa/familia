@@ -1,6 +1,7 @@
 import type {
   ApplyPlanInput,
   AuditEntry,
+  BookStatus,
   Contributor,
   DescribePlan,
   Member,
@@ -86,6 +87,10 @@ export const api = {
   contributors: (treeId: string) => req<Contributor[]>("GET", `/trees/${treeId}/contributors`),
   personHistory: (id: string) => req<AuditEntry[]>("GET", `/persons/${id}/history`),
 
+  // livro da família (PDF)
+  book: (treeId: string) => req<BookStatus>("GET", `/trees/${treeId}/book`),
+  buildBook: (treeId: string) => req<BookStatus>("POST", `/trees/${treeId}/book`),
+
   joinLink: (treeId: string) => req<{ url: string; role: "editor" | "viewer" }>("GET", `/trees/${treeId}/join-link`),
   updateJoinLink: (treeId: string, body: { role?: "editor" | "viewer"; regenerate?: boolean }) =>
     req<{ url: string; role: "editor" | "viewer" }>("POST", `/trees/${treeId}/join-link`, body),
@@ -107,6 +112,8 @@ export const api = {
 
 export const photoUrl = (p: { id: string; updatedAt: string }) =>
   `/api/persons/${p.id}/photo?v=${encodeURIComponent(p.updatedAt)}`;
+
+export const bookUrl = (treeId: string, editionId: string) => `/api/trees/${treeId}/book/${editionId}`;
 
 /** Rotas sem sessão (entrar, link da família, nova senha). */
 export const publicApi = {
