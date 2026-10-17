@@ -512,7 +512,7 @@ function ActivityDialog({ treeId, onClose }: { treeId: string; onClose: () => vo
           onChange={setTab}
           options={[
             { value: "recent", label: "Recentes" },
-            { value: "contributors", label: "Contribuições" },
+            { value: "contributors", label: "Colaboradores" },
           ]}
         />
       </div>
