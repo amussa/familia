@@ -2,7 +2,7 @@ import { displayIdentifier, type TreeSummary } from "@familia/shared";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Copy, History, KeyRound, LogOut, MessageCircle, Pencil, Trash2, Users, Waypoints } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../components/ui";
+import { Button, ErrorText, Field, Input, Logo, Modal, Segmented, cx } from "../components/ui";
 import { api, whatsappUrl } from "../lib/api";
 import { signOut, useSession } from "../lib/auth";
 import { getPreference, setPreference } from "../lib/preferences";
@@ -67,7 +67,7 @@ export function TreePage({ initialTreeId }: { initialTreeId?: string }) {
   return (
     <div className="h-full flex flex-col">
       <header className="relative z-30 h-14 shrink-0 flex items-center gap-2 px-3 border-b border-line bg-card/80 backdrop-blur">
-        <img src="/favicon.svg" alt="" className="w-7 h-7" />
+        <Logo className="w-7 h-7" />
         <TreeSwitcher
           trees={trees.data ?? []}
           current={current}

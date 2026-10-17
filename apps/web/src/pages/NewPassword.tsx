@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
-import { Button, ErrorText, Field, Input } from "../components/ui";
+import { Button, ErrorText, Field, Input, Logo } from "../components/ui";
 import { publicApi } from "../lib/api";
 import { signIn } from "../lib/auth";
 
@@ -28,7 +28,7 @@ export function NewPassword({ token, onDone }: { token: string; onDone: () => vo
           if (password) save.mutate();
         }}
       >
-        <img src="/favicon.svg" alt="" className="w-12 h-12 mx-auto" />
+        <Logo className="w-12 h-12 mx-auto" />
         {info.error ? (
           <>
             <ErrorText error={info.error} />

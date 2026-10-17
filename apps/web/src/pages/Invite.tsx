@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { Button, ErrorText } from "../components/ui";
+import { Button, ErrorText, Logo } from "../components/ui";
 import { api } from "../lib/api";
 
 export function Invite({ token, onAccepted }: { token: string; onAccepted: (treeId: string) => void }) {
@@ -23,7 +23,7 @@ export function Invite({ token, onAccepted }: { token: string; onAccepted: (tree
   return (
     <div className="min-h-full grid place-items-center p-4">
       <div className="w-full max-w-sm bg-card rounded-3xl border border-line shadow-sm p-6 text-center space-y-4">
-        <img src="/favicon.svg" alt="" className="w-12 h-12 mx-auto" />
+        <Logo className="w-12 h-12 mx-auto" />
         {info.data?.alreadyMember ? (
           <p className="text-sm text-muted">A abrir {info.data.treeName}…</p>
         ) : info.data ? (

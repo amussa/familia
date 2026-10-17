@@ -111,6 +111,11 @@ export function Modal({ title, onClose, children }: { title: ReactNode; onClose:
   );
 }
 
+/** Ícone da app (o F de Família). `?v=`: mudar quando o ícone mudar, o Cloudflare guarda-o 4 horas. */
+export function Logo({ className }: { className?: string }) {
+  return <img src="/favicon.svg?v=2" alt="" className={className} />;
+}
+
 export function ErrorText({ error }: { error: unknown }) {
   if (!error) return null;
   return <p className="text-sm text-danger">{error instanceof Error ? error.message : String(error)}</p>;

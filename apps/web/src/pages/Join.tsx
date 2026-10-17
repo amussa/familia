@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { Button, ErrorText } from "../components/ui";
+import { Button, ErrorText, Logo } from "../components/ui";
 import { api, publicApi } from "../lib/api";
 import { Login } from "./Login";
 
@@ -33,7 +33,7 @@ export function Join({ token, onJoined }: { token: string; onJoined: (treeId: st
   return (
     <div className="min-h-full grid place-items-center p-4">
       <div className="w-full max-w-sm bg-card rounded-3xl border border-line shadow-sm p-6 text-center space-y-4">
-        <img src="/favicon.svg" alt="" className="w-12 h-12 mx-auto" />
+        <Logo className="w-12 h-12 mx-auto" />
         {join.error ? (
           <>
             <ErrorText error={join.error} />

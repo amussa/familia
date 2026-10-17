@@ -1,6 +1,6 @@
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Button, ErrorText, Field, Input } from "../components/ui";
+import { Button, ErrorText, Field, Input, Logo } from "../components/ui";
 import { publicApi } from "../lib/api";
 import { signIn, signUp } from "../lib/auth";
 
@@ -89,7 +89,7 @@ export function Login({ banner }: { banner?: ReactNode }) {
     <div className="min-h-full grid place-items-center p-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-6">
-          <img src="/favicon.svg" alt="" className="w-12 h-12 mx-auto mb-3" />
+          <Logo className="w-12 h-12 mx-auto mb-3" />
           <h1 className="text-2xl font-semibold">Família</h1>
           <p className="text-sm text-muted">A árvore da nossa família, construída em conjunto.</p>
         </div>
