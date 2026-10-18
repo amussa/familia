@@ -588,11 +588,13 @@ function layoutPart(
   }
 
   // ---------- unidades: um bloco, ou uma coluna de irmãos sem descendência ----------
-  type Unit = { blocks: number[]; off: Map<number, { dx: number; dy: number }>; w: number; h: number };
+  /** `i`: número da unidade nesta parte (índice das posições e dos puxões) */
+  type Unit = { i: number; blocks: number[]; off: Map<number, { dx: number; dy: number }>; w: number; h: number };
   const hasKids = new Set(unions.filter((u) => u.children.length).flatMap((u) => [u.partnerA, u.partnerB]).filter(Boolean) as string[]);
   const isLeaf = (bi: number) => blocks[bi].every((id) => !hasKids.has(id));
   const familyOf = (bi: number) => blocks[bi].map((id) => parentUnion.get(id)).find(Boolean);
   const unitOf = new Map<number, Unit>();
+  let unitCount = 0;
   const unitRows: Unit[][] = rows.map(([, row]) => {
     const units: Unit[] = [];
     for (let i = 0; i < row.length; ) {
@@ -607,14 +609,14 @@ function layoutPart(
             off.set(bi, { dx: STACK_INDENT, dy: y });
             y += bH(bi) + STACK_GAP;
           }
-          const unit = { blocks: run, off, w: STACK_INDENT + Math.max(...run.map(bW)), h: y - STACK_GAP };
+          const unit = { i: unitCount++, blocks: run, off, w: STACK_INDENT + Math.max(...run.map(bW)), h: y - STACK_GAP };
           run.forEach((bi) => unitOf.set(bi, unit));
           units.push(unit);
           i += run.length;
           continue;
         }
       }
-      const unit = { blocks: [row[i]], off: new Map([[row[i], { dx: 0, dy: 0 }]]), w: bW(row[i]), h: bH(row[i]) };
+      const unit = { i: unitCount++, blocks: [row[i]], off: new Map([[row[i], { dx: 0, dy: 0 }]]), w: bW(row[i]), h: bH(row[i]) };
       unitOf.set(row[i], unit);
       units.push(unit);
       i++;
@@ -630,72 +632,102 @@ function layoutPart(
   });
 
   // ---------- posições horizontais ----------
-  const x = new Map<Unit, number>();
-  const blockX = (bi: number) => x.get(unitOf.get(bi)!)! + unitOf.get(bi)!.off.get(bi)!.dx;
-  const centerOf = (id: string) => blockX(where.get(id)!.block) + pOff(where.get(id)!.block, where.get(id)!.index).dx + PERSON_W / 2;
+  // A pesquisa de trocas abaixo repete o acerto centenas de vezes e só os x das unidades mudam: tudo o
+  // resto (onde fica cada pessoa e cada ponto dentro da sua unidade, pesos, filhos de cada casal por
+  // linha) é calculado uma vez aqui. As contas são as mesmas, pela mesma ordem.
+  const xs = new Float64Array(unitCount);
+  const blockX = (bi: number) => xs[unitOf.get(bi)!.i] + unitOf.get(bi)!.off.get(bi)!.dx;
+  type Spot = { un: Unit; dx: number; px: number };
+  const spotOf = new Map<string, Spot>();
+  for (const [id, { block, index }] of where) {
+    const un = unitOf.get(block)!;
+    spotOf.set(id, { un, dx: un.off.get(block)!.dx, px: pOff(block, index).dx });
+  }
+  const at = (s: Spot) => xs[s.un.i] + s.dx + s.px + PERSON_W / 2;
+  const centerOf = (id: string) => at(spotOf.get(id)!);
   const familyUnions = unions.filter((u) => unionLocalX.has(u.id) && u.children.some((c) => where.has(c)));
-  const unionX = (u: Union) => blockX(unionBlock.get(u.id)!) + unionLocalX.get(u.id)!;
-  const groupCenter = (u: Union, inRow: Set<Unit>) => {
-    const xs = u.children.filter((c) => where.has(c) && !detached.has(c) && inRow.has(unitOf.get(where.get(c)!.block)!)).map(centerOf);
-    return xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : null;
+  const unionSpot = new Map<string, { un: Unit; dx: number; lx: number }>();
+  for (const u of unions) {
+    if (!unionLocalX.has(u.id)) continue;
+    const bi = unionBlock.get(u.id)!;
+    unionSpot.set(u.id, { un: unitOf.get(bi)!, dx: unitOf.get(bi)!.off.get(bi)!.dx, lx: unionLocalX.get(u.id)! });
+  }
+  const unionX = (u: Union) => {
+    const s = unionSpot.get(u.id)!;
+    return xs[s.un.i] + s.dx + s.lx;
   };
   // filhos casados com alguém de outra geração ficam noutra linha: cada linha de filhos conta à parte
-  // (o "meio" entre filhos de linhas diferentes não diz se estão perto dos pais)
+  // (o "meio" entre filhos de linhas diferentes não diz se estão perto dos pais);
+  // quem ficou com o cônjuge não conta nem é puxado pelos pais (senão o casal fica a meio caminho)
   const unitRowIndex = new Map<Unit, number>();
   unitRows.forEach((row, k) => row.forEach((un) => unitRowIndex.set(un, k)));
-  const rowGroups = (u: Union) => {
-    const byRow = new Map<number, number[]>();
+  const kidRows = new Map<string, { row: number; kids: Spot[] }[]>();
+  for (const u of familyUnions) {
+    const byRow = new Map<number, Spot[]>();
     for (const c of u.children) {
       if (!where.has(c) || detached.has(c)) continue;
-      const k = unitRowIndex.get(unitOf.get(where.get(c)!.block)!)!;
-      byRow.set(k, [...(byRow.get(k) ?? []), centerOf(c)]);
+      const s = spotOf.get(c)!;
+      const k = unitRowIndex.get(s.un)!;
+      byRow.set(k, [...(byRow.get(k) ?? []), s]);
     }
-    return [...byRow.values()].map((xs) => ({ center: (Math.min(...xs) + Math.max(...xs)) / 2, n: xs.length }));
+    kidRows.set(u.id, [...byRow].map(([row, kids]) => ({ row, kids })));
+  }
+  const groupCenter = (kids: Spot[]) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const s of kids) {
+      const v = at(s);
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    return (lo + hi) / 2;
   };
-  const unitWeight = (un: Unit) => Math.max(...un.blocks.flatMap((bi) => blocks[bi].map(weight)));
-  const unionWeight = (u: Union) => Math.max(...[u.partnerA, u.partnerB, ...u.children].filter((p): p is string => !!p).map(weight));
-  const settle = (row: Unit[], shift: Map<Unit, number[]>) => {
-    const target = row.map((un) => {
-      const d = shift.get(un);
-      return x.get(un)! + (d?.length ? d.reduce((a, c) => a + c, 0) / d.length : 0);
-    });
-    placeRow(target, row.map((un) => un.w), row.map(unitWeight)).forEach((v, i) => x.set(row[i], v));
+  const rowGroups = (u: Union) => kidRows.get(u.id)!.map((g) => ({ center: groupCenter(g.kids), n: g.kids.length }));
+  // por linha: os casais com filhos nessa linha (para baixo) e os casais dessa linha (para cima)
+  const downOf = unitRows.map((_, k) =>
+    familyUnions.flatMap((u) => kidRows.get(u.id)!.filter((g) => g.row === k).map((g) => ({ u, kids: g.kids }))),
+  );
+  const upOf = unitRows.map((_, k) => familyUnions.filter((u) => unitRowIndex.get(unionSpot.get(u.id)!.un) === k));
+  const unitWeight = new Float64Array(unitCount);
+  for (const un of unitRows.flat()) unitWeight[un.i] = Math.max(...un.blocks.flatMap((bi) => blocks[bi].map(weight)));
+  const unionWeight = new Map(
+    familyUnions.map((u) => [u.id, Math.max(...[u.partnerA, u.partnerB, ...u.children].filter((p): p is string => !!p).map(weight))]),
+  );
+  // cada unidade anda a média dos puxões que recebe (somados pela ordem em que chegam)
+  const pullSum = new Float64Array(unitCount);
+  const pullN = new Uint32Array(unitCount);
+  const settle = (row: Unit[]) => {
+    const target = row.map((un) => xs[un.i] + (pullN[un.i] ? pullSum[un.i] / pullN[un.i] : 0));
+    for (const un of row) pullSum[un.i] = pullN[un.i] = 0;
+    placeRow(target, row.map((un) => un.w), row.map((un) => unitWeight[un.i])).forEach((v, i) => (xs[row[i].i] = v));
+  };
+  const push = (un: Unit, d: number) => {
+    pullSum[un.i] += d;
+    pullN[un.i]++;
   };
   const down = () => {
-    for (const row of unitRows) {
-      const inRow = new Set(row);
-      const shift = new Map<Unit, number[]>();
-      for (const u of familyUnions) {
-        const gc = groupCenter(u, inRow);
-        if (gc === null) continue;
-        const d = unionX(u) - gc;
-        for (const c of u.children) {
-          // quem ficou com o cônjuge não é puxado pelos pais (senão o casal fica a meio caminho)
-          const un = where.has(c) && !detached.has(c) ? unitOf.get(where.get(c)!.block) : undefined;
-          if (un && inRow.has(un)) shift.set(un, [...(shift.get(un) ?? []), d]);
-        }
+    unitRows.forEach((row, k) => {
+      for (const { u, kids } of downOf[k]) {
+        const d = unionX(u) - groupCenter(kids);
+        for (const s of kids) push(s.un, d);
       }
-      settle(row, shift);
-    }
+      settle(row);
+    });
   };
   const up = () => {
-    for (const row of [...unitRows].reverse()) {
-      const inRow = new Set(row);
-      const shift = new Map<Unit, number[]>();
-      for (const u of familyUnions) {
-        const un = unitOf.get(unionBlock.get(u.id)!)!;
-        if (!inRow.has(un)) continue;
+    for (let k = unitRows.length - 1; k >= 0; k--) {
+      for (const u of upOf[k]) {
         // o casal vai para cima dos filhos, pesando cada linha pelo número de filhos que lá estão
         const gs = rowGroups(u);
         const n = gs.reduce((a, g) => a + g.n, 0);
-        if (n) shift.set(un, [...(shift.get(un) ?? []), gs.reduce((a, g) => a + g.center * g.n, 0) / n - unionX(u)]);
+        if (n) push(unionSpot.get(u.id)!.un, gs.reduce((a, g) => a + g.center * g.n, 0) / n - unionX(u));
       }
-      settle(row, shift);
+      settle(unitRows[k]);
     }
   };
   const place = () => {
     // posição inicial: cada linha encostada à esquerda
-    for (const row of unitRows) row.forEach((un, i) => x.set(un, i === 0 ? 0 : x.get(row[i - 1])! + row[i - 1].w + BLOCK_GAP));
+    for (const row of unitRows) row.forEach((un, i) => (xs[un.i] = i === 0 ? 0 : xs[row[i - 1].i] + row[i - 1].w + BLOCK_GAP));
     for (let i = 0; i < 8; i++) {
       down();
       up();
@@ -704,7 +736,7 @@ function layoutPart(
   };
   // quão longe ficam, no total, os filhos dos pais
   const cost = () =>
-    familyUnions.reduce((acc, u) => acc + unionWeight(u) * rowGroups(u).reduce((a, g) => a + Math.abs(g.center - unionX(u)), 0), 0);
+    familyUnions.reduce((acc, u) => acc + unionWeight.get(u.id)! * rowGroups(u).reduce((a, g) => a + Math.abs(g.center - unionX(u)), 0), 0);
 
   // pesquisa de trocas: move grupos de famílias numa linha se os filhos ficarem, no total, mais perto dos pais
   place();
@@ -739,7 +771,7 @@ function layoutPart(
   // e as ligações que atravessam o corredor só encurtam. Entre fechos, os pais e os filhos voltam a
   // alinhar-se; o último fecho não desalinha ninguém.
   const collapse = () => {
-    const spans = unitRows.flat().map((un) => [x.get(un)!, x.get(un)! + un.w] as const).sort((a, b) => a[0] - b[0]);
+    const spans = unitRows.flat().map((un) => [xs[un.i], xs[un.i] + un.w] as const).sort((a, b) => a[0] - b[0]);
     const cuts: { at: number; by: number }[] = [];
     let reach = spans.length ? spans[0][1] : 0;
     for (const [a, b] of spans) {
@@ -747,8 +779,8 @@ function layoutPart(
       reach = Math.max(reach, b);
     }
     for (const un of unitRows.flat()) {
-      const by = cuts.filter((c) => x.get(un)! >= c.at).reduce((acc, c) => acc + c.by, 0);
-      if (by) x.set(un, x.get(un)! - by);
+      const by = cuts.filter((c) => xs[un.i] >= c.at).reduce((acc, c) => acc + c.by, 0);
+      if (by) xs[un.i] -= by;
     }
     return cuts.length > 0;
   };
@@ -765,7 +797,7 @@ function layoutPart(
   unitRows.forEach((row, k) => {
     if (!row.length) return;
     rowHeights.set(rowGen[k], Math.max(PERSON_H, ...row.map((un) => un.h)));
-    extents.set(rowGen[k], [Math.min(...row.map((un) => x.get(un)!)), Math.max(...row.map((un) => x.get(un)! + un.w))]);
+    extents.set(rowGen[k], [Math.min(...row.map((un) => xs[un.i])), Math.max(...row.map((un) => xs[un.i] + un.w))]);
   });
   const rowOfUnit = new Map<Unit, number>();
   unitRows.forEach((row, k) => row.forEach((un) => rowOfUnit.set(un, k)));
@@ -800,7 +832,7 @@ function layoutPart(
       const un = unitOf.get(bi)!;
       if (un.blocks.length > 1)
         // coluna de irmãos: a linha desce pelo recuo e entra em cada cartão pela esquerda
-        for (const id of b) if (globalParent.has(id) && !out.stacked.has(id)) out.stacked.set(id, x.get(un)! + dx + STACK_INDENT / 2);
+        for (const id of b) if (globalParent.has(id) && !out.stacked.has(id)) out.stacked.set(id, xs[un.i] + dx + STACK_INDENT / 2);
     });
   };
   return {
