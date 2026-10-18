@@ -75,6 +75,25 @@ body {
   stroke: var(--color-edge);
   stroke-width: 1.6;
 }
+/* tocar numa linha (ou no ponto do casal) mostra a relação; a faixa invisível à volta da linha
+   precisa de um traço (mesmo transparente) para apanhar o toque */
+.react-flow__edge-interaction {
+  stroke: transparent;
+}
+.react-flow__edge,
+.react-flow__node-union {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .react-flow__edge:hover .react-flow__edge-path {
+    stroke: var(--color-brand);
+  }
+}
+/* a escolher uma pessoa para os Laços: as linhas não respondem */
+.tree-picking .react-flow__edge,
+.tree-picking .react-flow__node-union {
+  pointer-events: none;
+}
 /* as ligações fazem-se pelos botões, não por arrasto; os pontos ficam invisíveis mas presentes,
    porque as linhas precisam deles para se desenharem */
 .react-flow__handle {

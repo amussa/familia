@@ -15,6 +15,8 @@ export type FamilyEdgeData = {
 type FamilyEdge = Edge<FamilyEdgeData>;
 
 const R = 8;
+/** largura invisível onde a linha apanha o toque (escolher a relação) */
+const HIT = 24;
 
 /** Caminho ortogonal com cantos arredondados pelos pontos dados. */
 function rounded(points: [number, number][]) {
@@ -41,7 +43,7 @@ const style = (data?: FamilyEdgeData) =>
 /** Cônjuge → ponto da união: desce a direito e segue na horizontal até ao ponto. */
 export const PartnerEdge = memo(function PartnerEdge({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<FamilyEdge>) {
   const y = targetY + UNION_SIZE / 2;
-  return <BaseEdge id={id} path={rounded([[sourceX, sourceY], [sourceX, y], [targetX, y]])} style={style(data)} />;
+  return <BaseEdge id={id} interactionWidth={HIT} path={rounded([[sourceX, sourceY], [sourceX, y], [targetX, y]])} style={style(data)} />;
 });
 
 /** Ponto da união → filho: desce até à faixa do casal, segue na horizontal e desce até ao filho. */
@@ -54,6 +56,7 @@ export const ChildEdge = memo(function ChildEdge({ id, sourceX, sourceY, targetX
     return (
       <BaseEdge
         id={id}
+        interactionWidth={HIT}
         path={rounded([[sourceX, sourceY], [sourceX, bus], [data.stackX, bus], [data.stackX, midY], [left, midY]])}
         style={style(data)}
       />
@@ -66,11 +69,12 @@ export const ChildEdge = memo(function ChildEdge({ id, sourceX, sourceY, targetX
     const path =
       `M ${sourceX} ${sourceY} L ${sourceX} ${bus - h}` +
       ` C ${sourceX} ${bus}, ${targetX} ${bus}, ${targetX} ${bus + h} L ${targetX} ${targetY}`;
-    return <BaseEdge id={id} path={path} style={style(data)} />;
+    return <BaseEdge id={id} interactionWidth={HIT} path={path} style={style(data)} />;
   }
   return (
     <BaseEdge
       id={id}
+      interactionWidth={HIT}
       path={rounded([[sourceX, sourceY], [sourceX, bus], [targetX, bus], [targetX, targetY]])}
       style={style(data)}
     />
@@ -85,7 +89,7 @@ export const PartnerSideEdge = memo(function PartnerSideEdge({ id, sourceX, sour
   const right = sourceX + PERSON_W / 2;
   const mid = sourceY - PERSON_H / 2;
   const dotY = targetY + UNION_SIZE / 2;
-  return <BaseEdge id={id} path={rounded([[right, mid], [targetX, mid], [targetX, dotY]])} style={style(data)} />;
+  return <BaseEdge id={id} interactionWidth={HIT} path={rounded([[right, mid], [targetX, mid], [targetX, dotY]])} style={style(data)} />;
 });
 
 export const edgeTypes = { partner: PartnerEdge, partnerSide: PartnerSideEdge, child: ChildEdge };

@@ -11,7 +11,7 @@ import {
   type Node,
 } from "@xyflow/react";
 import { LoaderCircle, LocateFixed, Network, Search, Sparkles, UserPlus, Waypoints, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { personForAccount, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
@@ -23,7 +23,8 @@ import { nodeTypes, TreeActionsContext, type TreeActions } from "./nodes";
 import { PersonForm, toFormValues } from "./PersonForm";
 import { PersonPanel } from "./PersonPanel";
 import { MobileActionBar } from "./MobileActionBar";
-import { edgeTypes } from "./edges";
+import { edgeTypes, type FamilyEdgeData } from "./edges";
+import { describeRelation, RelationBar, type RelationPick } from "./RelationBar";
 import { DescribeDialog } from "./DescribeDialog";
 import { KinshipDialog, type KinshipPick } from "./KinshipDialog";
 import { DatesDialog } from "./DatesDialog";
@@ -62,6 +63,8 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // relação escolhida tocando numa linha (ou no ponto do casal); exclusiva com a pessoa selecionada
+  const [relPick, setRelPick] = useState<RelationPick | null>(null);
   const [addReq, setAddReq] = useState<{ personId: string; relation: Relation } | null>(null);
   const [animate, setAnimate] = useState(false);
   const [showNewPerson, setShowNewPerson] = useState(false);
@@ -244,6 +247,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
   }, [nodes, focusPerson, rf, graph]);
 
   const selected = graph.persons.find((p) => p.id === selectedId) ?? null;
+  const relation = useMemo(() => relPick && describeRelation(graph, relPick), [graph, relPick]);
   // linhas da pessoa selecionada (pais, cônjuges, filhos) ficam em destaque e por cima das outras
   const shownEdges = useMemo(() => {
     if (highlight) {
@@ -251,6 +255,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
       const on = highlight.edges;
       return edges.map((e) => ({ ...e, zIndex: on.has(e.id) ? 1 : 0, data: { ...e.data, highlight: on.has(e.id), dim: !on.has(e.id) } }));
     }
+    if (relation) return edges.map((e) => (relation.edges.has(e.id) ? { ...e, zIndex: 1, data: { ...e.data, highlight: true } } : e));
     if (!selectedId) return edges;
     const mine = new Set<string>();
     for (const u of graph.unions) {
@@ -265,7 +270,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
       }
     }
     return edges.map((e) => (mine.has(e.id) ? { ...e, zIndex: 1, data: { ...e.data, highlight: true } } : e));
-  }, [edges, selectedId, graph.unions, highlight]);
+  }, [edges, selectedId, graph.unions, highlight, relation]);
 
   const shownNodes = useMemo(
     () =>
@@ -288,6 +293,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
   );
 
   const select = (id: string) => {
+    setRelPick(null);
     setSelectedId(id);
     focusPerson(id);
   };
@@ -305,13 +311,40 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
       if (id !== (slot === "a" ? pick.b : pick.a)) endKinPicking({ ...pick, [slot]: id, blood: false });
       return;
     }
+    setRelPick(null);
     setSelectedId(id);
     setDetails(pinned && !isMobile);
     if (isMobile) focusPerson(id);
   };
+  const tapRelation = (pick: RelationPick) => {
+    if (kinPicking) return;
+    setSelectedId(null);
+    setDetails(false);
+    setRelPick(pick);
+  };
+  // linha de um filho: só o último troço (até ao cartão) é dele; a descida do ponto, a faixa do casal e a
+  // linha vertical dos filhos em coluna são partilhadas pelos irmãos e mostram a família toda. As linhas
+  // sobrepõem-se nos troços partilhados, por isso o filho decide-se pelo sítio do toque, não pela linha tocada.
+  const edgePick = (ev: MouseEvent, e: Edge): RelationPick => {
+    if (e.type !== "child") return { unionId: e.target };
+    const at = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
+    const near = 14;
+    const own = edges.find((c) => {
+      if (c.type !== "child" || c.source !== e.source) return false;
+      const n = rf.getNode(c.target);
+      if (!n) return false;
+      const { busY, stackX } = (c.data ?? {}) as FamilyEdgeData;
+      // em coluna: o troço horizontal que entra no cartão pela esquerda
+      if (stackX !== undefined) return Math.abs(at.y - (n.position.y + PERSON_H / 2)) < near && at.x > stackX + 4 && at.x < n.position.x + 4;
+      // por baixo da faixa do casal: a descida até ao cartão
+      return Math.abs(at.x - (n.position.x + PERSON_W / 2)) < near && at.y > (busY ?? n.position.y - 16) + 4 && at.y < n.position.y + 4;
+    });
+    return own ? { unionId: e.source, childId: own.target } : { unionId: e.source };
+  };
   const closeSelection = () => {
     setSelectedId(null);
     setDetails(false);
+    setRelPick(null);
   };
   // ao abrir os Laços: à esquerda quem tem a sessão iniciada e à direita a pessoa selecionada (ou a da
   // última vez); sem saber quem é, a selecionada (ou a da última vez, ou a principal) à esquerda
@@ -326,14 +359,16 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
       <div className="relative h-full">
         <ReactFlow
           colorMode={theme}
-          className={cx(animate && "tree-animate")}
+          className={cx(animate && "tree-animate", kinPicking && "tree-picking")}
           nodes={shownNodes}
           edges={shownEdges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           nodesDraggable={false}
           nodesConnectable={false}
-          onNodeClick={(_, n) => n.type === "person" && tapNode(n.id)}
+          onNodeClick={(_, n) => (n.type === "person" ? tapNode(n.id) : n.type === "union" && tapRelation({ unionId: n.id }))}
+          // ponto do casal e linhas partilhadas: o casal e os filhos; último troço até um filho: ele e os pais
+          onEdgeClick={(ev, e) => tapRelation(edgePick(ev, e))}
           onPaneClick={() => !kinPicking && closeSelection()}
           zoomOnDoubleClick={false}
           // no computador o scroll (dois dedos no trackpad, roda do rato, Shift+roda) desloca o mapa;
@@ -346,7 +381,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="var(--color-dots)" />
           {!isMobile && <Controls showInteractive={false} position="bottom-left" />}
-          {!selected && (
+          {!selected && !relation && (
           <MiniMap
             className="!hidden md:!block"
             position="bottom-right"
@@ -384,9 +419,9 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           </div>
         )}
 
-        {graph.persons.length > 0 && tip && !selected && !path && !kinPicking && <AppTip tip={tip} onDismiss={dismissTip} />}
+        {graph.persons.length > 0 && tip && !selected && !relation && !path && !kinPicking && <AppTip tip={tip} onDismiss={dismissTip} />}
 
-        {graph.persons.length > 0 && canEdit && !selected && !path && !tip && !kinPicking && (
+        {graph.persons.length > 0 && canEdit && !selected && !relation && !path && !tip && !kinPicking && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
             <div className="text-xs text-muted bg-card/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
               {isMobile ? "Toque" : "Clique"} numa pessoa para adicionar familiares
@@ -394,7 +429,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           </div>
         )}
 
-        {path && !selected && (
+        {path && !selected && !relation && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-3 z-10 flex justify-center pointer-events-none">
             <div className="pointer-events-auto flex items-center gap-2 max-w-full bg-card border border-brand/40 rounded-full shadow-lg pl-4 pr-1 py-1 text-sm">
               <Waypoints size={16} className="text-brand shrink-0" />
@@ -491,6 +526,10 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
         {graph.persons.length === 0 && <EmptyState graph={graph} onCreated={(id) => (focusNext.current = id)} />}
 
         {/* primeiro o resumo compacto; o painel completo abre em "Ver detalhes" ou logo, se estiver fixado */}
+        {relation && relPick && !selected && (
+          <RelationBar graph={graph} pick={relPick} canEdit={canEdit} onSelect={tapNode} onPick={setRelPick} onClose={closeSelection} />
+        )}
+
         {selected && !details && (
           <MobileActionBar
             person={selected}
