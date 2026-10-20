@@ -171,9 +171,7 @@ function Result({ k, A, B, byId, other }: { k: Kinship; A: Person; B: Person; by
         <p className="text-lg leading-snug">
           <b>{fullName(B)}</b> é <span className="font-semibold text-brand">{k.bToA}</span> de <b>{fullName(A)}</b>
         </p>
-        <p className="text-sm text-ink/70">
-          {fullName(A)} é {k.aToB} de {fullName(B)}
-        </p>
+        {k.hint && <p className="text-sm text-ink/70">{k.hint}</p>}
         <div className="flex justify-center gap-1.5 pt-1">
           {k.degree !== null ? <Chip>Parentes de sangue · {k.degree}.º grau</Chip> : <Chip>Família pelo casamento</Chip>}
         </div>

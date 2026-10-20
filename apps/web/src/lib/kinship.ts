@@ -22,9 +22,10 @@ export interface Kinship {
   a: string;
   b: string;
   steps: Step[];
-  /** o que B é de A ("primo") e o que A é de B ("prima") */
+  /** o que B é de A ("primo") */
   bToA: string;
-  aToB: string;
+  /** a mesma ligação uma geração acima: "O pai de Rui é primo direito da mãe de Ana." */
+  hint: string | null;
   /** "Ana é filha de Carlos, que é irmão de Rosa, que é mãe de Pedro." */
   story: string;
   connectors: Connector[];
@@ -268,6 +269,31 @@ function describeWord(steps: Step[], first: string, gender: (id: string) => Gend
   return "família por casamento";
 }
 
+const parentRef = (g: Gender, of = false) =>
+  g === "female" ? `${of ? "da" : "a"} mãe` : g === "male" ? `${of ? "do" : "o"} pai` : `${of ? "do" : "o"} pai/mãe`;
+
+/**
+ * Parentes de sangue, explicados uma geração acima: o que o pai/mãe de B é do pai/mãe de A
+ * ("O pai de Rui é primo direito da mãe de Ana."), ou só de um dos lados ("Rui é irmão da mãe de Ana.").
+ * Pais, filhos e irmãos não precisam de explicação.
+ */
+function hintFor(steps: Step[], a: string, b: string, gender: (id: string) => Gender, name: (id: string) => string): string | null {
+  const seg = segment(steps);
+  if (!seg.ok || (seg.up < 2 && seg.down < 2)) return null;
+  // com duas ou mais gerações de um lado, o primeiro passo desse lado é para o pai/mãe
+  const fromA = seg.up >= 2;
+  const fromB = seg.down >= 2;
+  const sub = steps.slice(fromA ? 1 : 0, fromB ? -1 : undefined);
+  const pa = fromA ? steps[0].to : a;
+  const pb = fromB ? steps[steps.length - 1].from : b;
+  let rel = bloodWord(segment(sub), gender, pa);
+  if (!rel) return null;
+  if (rel === cousin(2, gender(pb))) rel += gender(pb) === "female" ? " direita" : " direito";
+  const subject = fromB ? `${parentRef(gender(pb))} de ${name(b)}` : name(b);
+  const object = fromA ? `${parentRef(gender(pa), true)} de ${name(a)}` : `de ${name(a)}`;
+  return `${subject[0].toUpperCase()}${subject.slice(1)} é ${rel} ${object}.`;
+}
+
 /** Parentesco entre A e B pelo caminho mais curto (ou só de sangue). */
 export function kinship(graph: TreeGraph, a: string, b: string, bloodOnly = false): Kinship | null {
   const steps = findPath(graph, a, b, bloodOnly);
@@ -275,7 +301,6 @@ export function kinship(graph: TreeGraph, a: string, b: string, bloodOnly = fals
   const byId = new Map(graph.persons.map((p) => [p.id, p]));
   const gender = (id: string) => byId.get(id)?.gender ?? "unknown";
   const name = (id: string) => fullName(byId.get(id) ?? { firstName: "?" });
-  const reversed = [...steps].reverse().map<Step>((s) => ({ from: s.to, to: s.from, move: inverse[s.move], unionId: s.unionId }));
 
   const story =
     steps.map((s, i) => `${i === 0 ? name(s.from) : "que"} é ${moveWord(inverse[s.move], gender(s.from))} de ${name(s.to)}`).join(", ") + ".";
@@ -315,7 +340,7 @@ export function kinship(graph: TreeGraph, a: string, b: string, bloodOnly = fals
     b,
     steps,
     bToA: describeWord(steps, a, gender),
-    aToB: describeWord(reversed, b, gender),
+    hint: marriages ? null : hintFor(steps, a, b, gender, name),
     story,
     connectors,
     degree: marriages ? null : seg.up + seg.down,
