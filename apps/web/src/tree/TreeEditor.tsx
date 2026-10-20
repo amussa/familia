@@ -1,4 +1,4 @@
-import { fullName, nameWithNickname, shortName, type Relation, type TreeGraph } from "@familia/shared";
+import { fullName, nameWithNickname, type Relation, type TreeGraph } from "@familia/shared";
 import {
   Background,
   BackgroundVariant,
@@ -434,8 +434,8 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
             <div className="pointer-events-auto flex items-center gap-2 max-w-full bg-card border border-brand/40 rounded-full shadow-lg pl-4 pr-1 py-1 text-sm">
               <Waypoints size={16} className="text-brand shrink-0" />
               <span className="truncate">
-                <b>{shortName(graph.persons.find((p) => p.id === path.b)!)}</b> é {path.bToA} de{" "}
-                <b>{shortName(graph.persons.find((p) => p.id === path.a)!)}</b>
+                <b>{fullName(graph.persons.find((p) => p.id === path.b)!)}</b> é {path.bToA} de{" "}
+                <b>{fullName(graph.persons.find((p) => p.id === path.a)!)}</b>
               </span>
               <button
                 onClick={() => {

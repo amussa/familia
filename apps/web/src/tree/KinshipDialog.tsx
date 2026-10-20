@@ -1,4 +1,4 @@
-import { lifeSpan, nameWithNickname, shortName, type Person, type TreeGraph } from "@familia/shared";
+import { fullName, lifeSpan, nameWithNickname, type Person, type TreeGraph } from "@familia/shared";
 import { ArrowLeftRight, Heart, MapPinned, Network, Plus, Users } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Button, Modal, cx } from "../components/ui";
@@ -55,7 +55,7 @@ export function KinshipDialog({
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <p className="flex-1 text-sm text-muted">
-              {picking === "a" || !A ? "Escolha uma pessoa" : `Como é que ${shortName(A)} é família de…`}
+              {picking === "a" || !A ? "Escolha uma pessoa" : `Como é que ${fullName(A)} é família de…`}
             </p>
             <Button variant="ghost" className="shrink-0 -mr-2" onClick={() => setPicking(null)}>
               Cancelar
@@ -96,7 +96,7 @@ export function KinshipDialog({
 
           {A && B && !shown && (
             <div className="rounded-2xl bg-paper p-4 text-sm text-center">
-              <p className="font-medium">Não encontrámos ligação entre {shortName(A)} e {shortName(B)}.</p>
+              <p className="font-medium">Não encontrámos ligação entre {fullName(A)} e {fullName(B)}.</p>
               <p className="text-muted mt-1">Talvez falte na árvore alguém que os liga.</p>
             </div>
           )}
@@ -115,7 +115,7 @@ export function KinshipDialog({
                   </button>
                 ) : (
                   <button onClick={() => setPick({ ...pick, blood: true })} className="underline underline-offset-2 cursor-pointer">
-                    Também são família de sangue: {shortName(B)} é {blood.bToA} de {shortName(A)}
+                    Também são família de sangue: {fullName(B)} é {blood.bToA} de {fullName(A)}
                   </button>
                 ))
               }
@@ -162,16 +162,17 @@ function Slot({ person, onClick }: { person?: Person; onClick: () => void }) {
 }
 
 function Result({ k, A, B, byId, other }: { k: Kinship; A: Person; B: Person; byId: Map<string, Person>; other: ReactNode }) {
-  const name = (id: string) => byId.get(id)?.firstName ?? "?";
+  // nos Laços os nomes vão sempre completos
+  const name = (id: string) => fullName(byId.get(id) ?? { firstName: "?" });
   const people = pathPersons(k).map((id) => byId.get(id)!).filter(Boolean);
   return (
     <>
       <section className="rounded-2xl bg-brand-soft p-4 text-center space-y-1.5">
         <p className="text-lg leading-snug">
-          <b>{shortName(B)}</b> é <span className="font-semibold text-brand">{k.bToA}</span> de <b>{shortName(A)}</b>
+          <b>{fullName(B)}</b> é <span className="font-semibold text-brand">{k.bToA}</span> de <b>{fullName(A)}</b>
         </p>
         <p className="text-sm text-ink/70">
-          {shortName(A)} é {k.aToB} de {shortName(B)}
+          {fullName(A)} é {k.aToB} de {fullName(B)}
         </p>
         <div className="flex justify-center gap-1.5 pt-1">
           {k.degree !== null ? <Chip>Parentes de sangue · {k.degree}.º grau</Chip> : <Chip>Família pelo casamento</Chip>}
@@ -192,7 +193,7 @@ function Result({ k, A, B, byId, other }: { k: Kinship; A: Person; B: Person; by
                 </span>
                 <span className="flex-1 min-w-0 text-sm">
                   <span className="block text-xs text-muted">{connectorLabel(c, k, name)}</span>
-                  <span className="block font-medium truncate">{c.ids.map(name).join(" e ")}</span>
+                  <span className="block font-medium">{c.ids.map(name).join(" e ")}</span>
                 </span>
                 <span className="flex gap-1 shrink-0">
                   {c.ids.map((id) => byId.get(id)).filter(Boolean).map((p) => (
