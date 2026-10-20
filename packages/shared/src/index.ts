@@ -159,6 +159,10 @@ export function fullName(p: { firstName: string; lastName?: string | null }) {
   return [p.firstName, p.lastName].filter(Boolean).join(" ");
 }
 
+/** Nome de quem sabemos que existe mas de quem não se lembra o nome: aparece com "?". */
+export const UNKNOWN_NAME = "?";
+export const nameUnknown = (p: { firstName: string }) => p.firstName.trim() === UNKNOWN_NAME;
+
 /** Nome com a alcunha entre aspas: Hassamo “Zinho” Jussab. */
 export function nameWithNickname(p: { firstName: string; lastName?: string | null; nickname?: string | null }) {
   return [p.firstName, p.nickname && `“${p.nickname}”`, p.lastName].filter(Boolean).join(" ");

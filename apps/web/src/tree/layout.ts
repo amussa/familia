@@ -2,7 +2,7 @@
  * Desenho da árvore (posições). As regras e as prioridades estão documentadas em
  * docs/desenho-da-arvore.md — mantenha esse documento atualizado ao mudar este ficheiro.
  */
-import type { Person, Union } from "@familia/shared";
+import type { Gender, Person, Union } from "@familia/shared";
 import { generations } from "@familia/shared/generations";
 
 
@@ -26,7 +26,23 @@ export interface LayoutResult {
   unionFloor: Map<string, number>;
   /** pessoas a que a linha chega pela esquerda (em coluna): id → x da linha vertical */
   stacked: Map<string, number>;
+  /** pais em falta: cartões "?" (as posições estão em `persons`) */
+  missing: MissingParent[];
 }
+
+/** Pai ou mãe em falta: desenhado como um cartão "?" no lugar de quem falta. */
+export interface MissingParent {
+  id: string;
+  /** os casais a que falta esta pessoa (quem tem vários filhos sem o outro progenitor: um "?" para todos) */
+  unionIds: string[];
+  /** pai (male), mãe (female) ou sem saber (unknown: o outro progenitor não tem género indicado) */
+  gender: Gender;
+  /** um dos filhos: indicar-lhe pai ou mãe preenche este lugar */
+  childId: string;
+}
+
+/** Os cartões "?" têm ids próprios, que nunca são de uma pessoa. */
+export const isMissingId = (id: string) => id.startsWith("?");
 
 /** Formatos de visualização em ensaio. */
 export interface LayoutMode {
@@ -201,6 +217,44 @@ function islandsOf(persons: Person[], unions: Union[], detached: Set<string>, ki
   return { island, links };
 }
 
+/**
+ * Pais em falta: num casal com filhos só com um dos pais, um "?" no lugar do outro (do género oposto;
+ * um só por pessoa, para todos os filhos dela sem o outro progenitor); em irmãos sem pais conhecidos,
+ * um "?" pai e um "?" mãe. Devolve as uniões com os "?" no lugar de quem falta. Ficam na geração do
+ * cônjuge (ou logo acima dos filhos) e pesam como um cônjuge (ou um pai) verdadeiro.
+ */
+function missingParents(persons: Person[], unions: Union[], gen: Map<string, number>, kin: Map<string, number>) {
+  const genderOf = new Map(persons.map((p) => [p.id, p.gender]));
+  const opposite = (g: Gender | undefined): Gender => (g === "male" ? "female" : g === "female" ? "male" : "unknown");
+  const missing = new Map<string, MissingParent>();
+  const ghost = (id: string, gender: Gender, u: Union, g: number, d: number | undefined) => {
+    const m = missing.get(id);
+    if (m) m.unionIds.push(u.id);
+    else {
+      missing.set(id, { id, unionIds: [u.id], gender, childId: u.children[0] });
+      gen.set(id, g);
+      if (d !== undefined) kin.set(id, d);
+    }
+    return id;
+  };
+  const filled = unions.map((u) => {
+    if (!u.children.length) return u;
+    const p = u.partnerA ?? u.partnerB;
+    if (p && !(u.partnerA && u.partnerB)) {
+      const id = ghost(`?${p}`, opposite(genderOf.get(p)), u, gen.get(p) ?? 0, kin.has(p) ? kin.get(p)! + 2 : undefined);
+      return u.partnerA ? { ...u, partnerB: id } : { ...u, partnerA: id };
+    }
+    if (!p && u.children.length > 1) {
+      const g = Math.min(...u.children.map((c) => gen.get(c) ?? 0)) - 1;
+      const ds = u.children.map((c) => kin.get(c)).filter((d): d is number => d !== undefined);
+      const d = ds.length ? Math.min(...ds) + 1 : undefined;
+      return { ...u, partnerA: ghost(`?${u.id}:pai`, "male", u, g, d), partnerB: ghost(`?${u.id}:mae`, "female", u, g, d) };
+    }
+    return u;
+  });
+  return { filled: new Map(filled.map((u) => [u.id, u])), missing: [...missing.values()] };
+}
+
 /** Espaço entre cônjuges dentro do mesmo bloco de casal. */
 const COUPLE_GAP = 28;
 /** Distância do fundo do casal ao ponto da união. */
@@ -336,7 +390,8 @@ function familyOrder(blocks: string[][], unions: Union[], blockGen: (b: string[]
  *   nenhuma família é partida; na outra fica na ponta, encostado);
  * - as famílias são ordenadas pela posição dos pais; quem não tem pais na árvore, pela posição
  *   dos filhos — em várias passagens, para cada geração acertar com as vizinhas.
- * Devolve também quem ficou com a família do cônjuge (`away`): não está junto dos irmãos.
+ * Devolve também a família de cada bloco (`home`) e quem ficou com a família do cônjuge (`away`):
+ * não está junto dos irmãos.
  */
 function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union[], detached: Set<string>) {
   const chainsByRow = new Map<number[], number[][]>();
@@ -484,7 +539,7 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
       else if (l === undefined && r === -Infinity) b.reverse();
       else if (r === undefined && l === Infinity) b.reverse();
     });
-  return { chains: rows.map(([, row]) => chainsByRow.get(row) ?? row.map((bi) => [bi])), away };
+  return { chains: rows.map(([, row]) => chainsByRow.get(row) ?? row.map((bi) => [bi])), home, away };
 }
 
 /** Espaço mínimo entre blocos vizinhos na mesma linha. */
@@ -535,13 +590,15 @@ function layoutPart(
   kin: Map<string, number>,
   detached: Set<string>,
   globalParent: Map<string, Union>,
+  /** as uniões com os pais em falta ("?") no lugar de quem falta */
+  filled: Map<string, Union>,
 ) {
   const blocks = coupleBlocks(persons, unions);
   const blockGen = (b: string[]) => Math.max(...b.map((id) => gen.get(id) ?? 0));
   const rows = familyOrder(blocks, unions, blockGen);
   // quem está mais perto da raiz pesa mais quando nem todos os filhos cabem por baixo dos pais
   const weight = (id: string) => kinshipWeight(kin.get(id));
-  const { chains, away } = orderRows(rows, blocks, unions, detached); // filhos por baixo dos pais, casais e irmãos juntos
+  const { chains, home, away } = orderRows(rows, blocks, unions, detached); // filhos por baixo dos pais, casais e irmãos juntos
   const parentUnion = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
 
@@ -552,14 +609,45 @@ function layoutPart(
   // na vertical, fica em cima o cônjuge da família a que o casal pertence (a linha dos pais chega-lhe
   // por cima); quem cedeu (os pais estão noutra parte do desenho) conta como sem pais e fica em baixo
   blocks.forEach((b, bi) => vertical(bi) && !parentUnion.has(b[0]) && parentUnion.has(b[1]) && b.reverse());
+
+  // ---------- pais em falta ("?") ----------
+  // Entram depois de decidida a ordem, para não a mudar (qualquer mudança na ordem rearruma a árvore
+  // toda). O "?" de um casal com um só progenitor fica no bloco dele, por baixo; com outro cônjuge, o
+  // progenitor fica ao meio, como quem tem vários cônjuges. Daqui para a frente as uniões têm os "?".
+  unions = unions.map((u) => ({ ...filled.get(u.id)!, children: u.children }));
+  const blockOfId = new Map<string, number>();
+  blocks.forEach((b, bi) => b.forEach((id) => blockOfId.set(id, bi)));
+  for (const u of unions) {
+    const ghost = [u.partnerA, u.partnerB].find((p): p is string => !!p && isMissingId(p));
+    const p = ghost && (u.partnerA === ghost ? u.partnerB : u.partnerA);
+    if (!ghost || !p || isMissingId(p) || blockOfId.has(ghost) || !blockOfId.has(p)) continue;
+    const b = blocks[blockOfId.get(p)!];
+    if (b.length === 2) b.splice(0, 2, b.find((x) => x !== p)!, p);
+    b.push(ghost);
+    blockOfId.set(ghost, blockOfId.get(p)!);
+  }
+  // irmãos sem pais conhecidos: o "?" pai e o "?" mãe entram no fim, num bloco novo (ver mais abaixo)
+  const ghostPairs = unions.filter(
+    (u) => u.partnerA && u.partnerB && isMissingId(u.partnerA) && isMissingId(u.partnerB) && u.children.some((c) => blockOfId.has(c)),
+  );
+
   const where = new Map<string, { block: number; index: number }>();
   blocks.forEach((b, bi) => b.forEach((id, i) => where.set(id, { block: bi, index: i })));
   const pOff = (bi: number, i: number) =>
     vertical(bi) ? { dx: 0, dy: i * (PERSON_H + COUPLE_VGAP) } : { dx: i * (PERSON_W + COUPLE_GAP), dy: 0 };
-  // na vertical com vários cônjuges, cada casamento tem a sua linha do lado direito (lado a lado)
+  // na vertical com vários cônjuges, cada casamento tem a sua linha do lado direito (lado a lado); os
+  // vários casais de uma pessoa com o mesmo "?" (filhos sem o outro progenitor) partilham a linha
   const SIDE_LANE = 16;
-  const sideLaneCount = (bi: number) =>
-    unions.filter((u) => u.partnerA && u.partnerB && where.get(u.partnerA)?.block === bi).length;
+  const pairOf = (u: Union) => [u.partnerA, u.partnerB].sort().join(" ");
+  const sideLanes = (bi: number) => [
+    ...new Set(
+      unions
+        .filter((u) => u.partnerA && u.partnerB && where.get(u.partnerA)?.block === bi)
+        .sort((a, b) => Math.min(...[a.partnerA!, a.partnerB!].map((p) => where.get(p)!.index)) - Math.min(...[b.partnerA!, b.partnerB!].map((p) => where.get(p)!.index)))
+        .map(pairOf),
+    ),
+  ];
+  const sideLaneCount = (bi: number) => sideLanes(bi).length;
   const bW = (bi: number) =>
     sideDots(bi)
       ? PERSON_W + 8 + sideLaneCount(bi) * SIDE_LANE
@@ -572,18 +660,15 @@ function layoutPart(
   const unionLocalX = new Map<string, number>();
   const unionLocalY = new Map<string, number>();
   const unionBlock = new Map<string, number>();
-  for (const u of unions) {
+  const unionPoint = (u: Union) => {
     const ps = [u.partnerA, u.partnerB].filter((p): p is string => !!p && where.has(p));
-    if (!ps.length) continue;
+    if (!ps.length) return;
     const bi = where.get(ps[0])!.block;
     unionBlock.set(u.id, bi);
     if (sideDots(bi) && ps.length === 2) {
       // do lado direito, à altura do meio entre os dois cartões deste casamento, cada um na sua faixa
       const ys = ps.map((p) => pOff(bi, where.get(p)!.index).dy + PERSON_H / 2);
-      const lane = unions
-        .filter((x) => x.partnerA && x.partnerB && where.get(x.partnerA)?.block === bi)
-        .sort((a, b) => Math.min(...[a.partnerA!, a.partnerB!].map((p) => where.get(p)!.index)) - Math.min(...[b.partnerA!, b.partnerB!].map((p) => where.get(p)!.index)))
-        .findIndex((x) => x.id === u.id);
+      const lane = sideLanes(bi).indexOf(pairOf(u));
       unionLocalX.set(u.id, PERSON_W + 8 + (lane + 0.5) * SIDE_LANE);
       unionLocalY.set(u.id, (ys[0] + ys[1]) / 2);
     } else {
@@ -591,7 +676,8 @@ function layoutPart(
       unionLocalX.set(u.id, xs.reduce((a, c) => a + c, 0) / xs.length);
       unionLocalY.set(u.id, bH(bi) + UNION_DROP + UNION_SIZE / 2);
     }
-  }
+  };
+  unions.forEach(unionPoint);
 
   // ---------- unidades: um bloco, ou uma coluna de irmãos sem descendência ----------
   /** `i`: número da unidade nesta parte (índice das posições e dos puxões) */
@@ -636,12 +722,39 @@ function layoutPart(
       .map((c) => c.map((bi) => unitOf.get(bi)!).filter((un) => !seen.has(un) && (seen.add(un), true)))
       .filter((c) => c.length);
   });
+  // irmãos sem descendência encostam-se ao irmão mais próximo que tem família (o da esquerda; sem esse,
+  // o da direita) e acompanham-no. Senão ficavam por baixo do ponto dos pais e, quando esse irmão ia
+  // para cima dos seus filhos, ficavam sozinhos longe dele (a Katija a 1600 px das irmãs Aissa e Halima)
+  const cling = new Map<Unit, { anchor: Unit; dx: number }>();
+  const familyKey = (un: Unit) => home.get(un.blocks[0])?.id;
+  const isLeafUnit = (un: Unit) => un.blocks.every(isLeaf);
+  // dentro de cada cadeia (a pesquisa de trocas move cadeias inteiras: quem está seguido continua seguido)
+  for (const chain of unitChains.flat()) {
+    let i = 0;
+    while (i < chain.length) {
+      // irmãos seguidos da mesma família, pela ordem dos irmãos
+      const h = familyKey(chain[i]);
+      let j = i + 1;
+      while (h !== undefined && j < chain.length && familyKey(chain[j]) === h) j++;
+      const sibs = chain.slice(i, j);
+      sibs.forEach((un, p) => {
+        if (!isLeafUnit(un)) return;
+        let q = p - 1;
+        while (q >= 0 && isLeafUnit(sibs[q])) q--;
+        if (q >= 0) return void cling.set(un, { anchor: sibs[q], dx: sibs.slice(q, p).reduce((a, x) => a + x.w + BLOCK_GAP, 0) });
+        q = p + 1;
+        while (q < sibs.length && isLeafUnit(sibs[q])) q++;
+        if (q < sibs.length) cling.set(un, { anchor: sibs[q], dx: -sibs.slice(p, q).reduce((a, x) => a + x.w + BLOCK_GAP, 0) });
+      });
+      i = j;
+    }
+  }
 
   // ---------- posições horizontais ----------
   // A pesquisa de trocas abaixo repete o acerto centenas de vezes e só os x das unidades mudam: tudo o
   // resto (onde fica cada pessoa e cada ponto dentro da sua unidade, pesos, filhos de cada casal por
   // linha) é calculado uma vez aqui. As contas são as mesmas, pela mesma ordem.
-  const xs = new Float64Array(unitCount);
+  const xs = new Float64Array(unitCount + ghostPairs.length);
   const blockX = (bi: number) => xs[unitOf.get(bi)!.i] + unitOf.get(bi)!.off.get(bi)!.dx;
   type Spot = { un: Unit; dx: number; px: number };
   const spotOf = new Map<string, Spot>();
@@ -704,10 +817,16 @@ function layoutPart(
   // cada unidade anda a média dos puxões que recebe (somados pela ordem em que chegam)
   const pullSum = new Float64Array(unitCount);
   const pullN = new Uint32Array(unitCount);
+  const want = new Float64Array(unitCount);
   const settle = (row: Unit[]) => {
-    const target = row.map((un) => xs[un.i] + (pullN[un.i] ? pullSum[un.i] / pullN[un.i] : 0));
+    for (const un of row) want[un.i] = xs[un.i] + (pullN[un.i] ? pullSum[un.i] / pullN[un.i] : 0);
+    // o irmão sem descendência quer ficar encostado ao irmão com família, onde quer que este vá
+    for (const un of row) {
+      const c = cling.get(un);
+      if (c) want[un.i] = want[c.anchor.i] + c.dx;
+    }
     for (const un of row) pullSum[un.i] = pullN[un.i] = 0;
-    placeRow(target, row.map((un) => un.w), row.map((un) => unitWeight[un.i])).forEach((v, i) => (xs[row[i].i] = v));
+    placeRow(row.map((un) => want[un.i]), row.map((un) => un.w), row.map((un) => unitWeight[un.i])).forEach((v, i) => (xs[row[i].i] = v));
   };
   const push = (un: Unit, d: number) => {
     pullSum[un.i] += d;
@@ -798,6 +917,46 @@ function layoutPart(
   }
   collapse();
 
+  // irmãos sem pais conhecidos e sem descendência ficam onde calhou (nada os puxa): encostados ao irmão
+  // que está ao lado na linha, sem ninguém pelo meio (não mexe em mais nada)
+  const pulledByParents = (un: Unit) => un.blocks.some((bi) => blocks[bi].some((id) => unionLocalX.has(parentUnion.get(id)?.id ?? "")));
+  for (const row of unitRows) {
+    const s = [...row].sort((a, b) => xs[a.i] - xs[b.i]);
+    s.forEach((un, k) => {
+      if (!isLeafUnit(un) || pulledByParents(un)) return;
+      const mine = new Set(un.blocks.flatMap((bi) => blocks[bi].map((id) => parentUnion.get(id)).filter(Boolean)));
+      const sibling = (o: Unit | undefined) => !!o && o.blocks.some((bi) => blocks[bi].some((id) => mine.has(parentUnion.get(id))));
+      if (sibling(s[k - 1])) xs[un.i] = xs[s[k - 1].i] + s[k - 1].w + BLOCK_GAP;
+      else if (sibling(s[k + 1])) xs[un.i] = xs[s[k + 1].i] - un.w - BLOCK_GAP;
+    });
+  }
+
+  // irmãos sem pais conhecidos: o "?" pai e o "?" mãe por cima deles, no espaço livre da linha de cima
+  // mais perto do meio dos irmãos (acima da linha de topo, se for preciso). Entram no fim, sem mexer
+  // em mais nada.
+  for (const u of ghostPairs) {
+    const bi = blocks.push([u.partnerA!, u.partnerB!]) - 1;
+    blocks[bi].forEach((id, i) => where.set(id, { block: bi, index: i }));
+    unionPoint(u);
+    const un: Unit = { i: unitCount++, blocks: [bi], off: new Map([[bi, { dx: 0, dy: 0 }]]), w: bW(bi), h: bH(bi) };
+    unitOf.set(bi, un);
+    unionSpot.set(u.id, { un, dx: 0, lx: unionLocalX.get(u.id)! });
+    const g = gen.get(u.partnerA!)!;
+    let k = rows.findIndex(([rg]) => rg >= g);
+    if (k < 0) k = rows.length;
+    if (rows[k]?.[0] !== g) {
+      rows.splice(k, 0, [g, []]);
+      unitRows.splice(k, 0, []);
+    }
+    rows[k][1].push(bi);
+    const kids = u.children.filter((c) => where.has(c)).map(centerOf);
+    const want = (Math.min(...kids) + Math.max(...kids)) / 2 - unionLocalX.get(u.id)!;
+    const taken = unitRows[k].map((o) => [xs[o.i] - BLOCK_GAP, xs[o.i] + o.w + BLOCK_GAP]);
+    const free = (x: number) => taken.every(([a, b]) => x + un.w <= a || x >= b);
+    xs[un.i] = [want, ...taken.flatMap(([a, b]) => [a - un.w, b])].filter(free).sort((a, b) => Math.abs(a - want) - Math.abs(b - want))[0];
+    unitRows[k].push(un);
+  }
+
   // ---------- resultado: as alturas e extensões de cada linha, e quem escreve as posições ----------
   const rowGen = rows.map(([g]) => g);
   const rowHeights = new Map<number, number>();
@@ -863,6 +1022,8 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   const kin = kinshipDistance(persons, unions, gen);
   const detached = detachedInLaws(coupleBlocks(persons, unions), unions, kin);
   const { island, links } = islandsOf(persons, unions, detached, kin);
+  // pais em falta (cartões "?"): só entram no desenho depois de decidida a ordem de cada linha
+  const { filled, missing } = missingParents(persons, unions, gen, kin);
   const globalParent = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) globalParent.set(c, u);
   const islandOf = (u: Union) => {
@@ -878,6 +1039,7 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
     kin,
     detached,
     globalParent,
+    filled,
   );
   type Part = ReturnType<typeof layoutPart>;
   const placed: { part: Part; dx: number; prefix: string }[] = [{ part: main, dx: 0, prefix: "" }];
@@ -895,6 +1057,7 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
         kin,
         detached,
         globalParent,
+        filled,
       ),
     );
   const left = new Map<number, number>();
@@ -949,8 +1112,10 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
     sideUnions: new Set(),
     unionFloor: new Map(),
     stacked: new Map(),
+    missing: [],
   };
   for (const { part, dx, prefix } of placed) part.render(out, dx, rowY, prefix);
+  out.missing = missing.filter((m) => out.persons.has(m.id));
   assignBusLanes(unions, out);
   return out;
 }

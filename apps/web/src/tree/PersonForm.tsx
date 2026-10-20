@@ -1,7 +1,7 @@
-import type { Gender, PersonInput } from "@familia/shared";
+import { nameUnknown, UNKNOWN_NAME, type Gender, type PersonInput } from "@familia/shared";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { DateInput } from "../components/DateInput";
-import { Button, ErrorText, Field, Input, Segmented } from "../components/ui";
+import { Button, cx, ErrorText, Field, Input, Segmented } from "../components/ui";
 import { formatDate, parseDate } from "../lib/dates";
 
 export interface PersonFormValues {
@@ -91,12 +91,29 @@ export function PersonForm({
     <form onSubmit={submit} className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
         <Field label="Nome">
-          <Input value={v.firstName} onChange={(e) => set("firstName")(e.target.value)} autoFocus={autoFocus} placeholder="ex.: Sara" />
+          <Input
+            value={v.firstName}
+            onChange={(e) => set("firstName")(e.target.value)}
+            autoFocus={autoFocus && !nameUnknown(v)}
+            disabled={nameUnknown(v)}
+            className={cx(nameUnknown(v) && "opacity-60 text-center font-semibold")}
+            placeholder="ex.: Sara"
+          />
         </Field>
         <Field label="Apelido">
           <Input value={v.lastName} onChange={(e) => set("lastName")(e.target.value)} placeholder="ex.: Adam" />
         </Field>
       </div>
+      {/* quem sabemos que existe mas de quem não se lembra o nome: aparece com "?" */}
+      <label className="flex items-center gap-2 text-sm text-muted cursor-pointer select-none">
+        <input
+          type="checkbox"
+          className="size-4 accent-brand cursor-pointer"
+          checked={nameUnknown(v)}
+          onChange={(e) => set("firstName")(e.target.checked ? UNKNOWN_NAME : "")}
+        />
+        Não sabemos o nome
+      </label>
       {!compact && (
         <Field label="Alcunha" hint="Como é conhecido/a na família. Aparece no cartão.">
           <Input value={v.nickname} onChange={(e) => set("nickname")(e.target.value)} placeholder="opcional, ex.: Dani" />

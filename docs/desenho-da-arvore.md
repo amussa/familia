@@ -69,7 +69,14 @@ irmãos. Nesses casos aceita-se uma linha mais longa ou um cruzamento.
   - na descrição por IA, a IA lista as pessoas pela ordem em que aparecem no texto, por isso a
     ordem é a do texto;
   - editar uma pessoa (nome, datas, notas) **nunca** altera a posição.
-- Irmãos sem pais conhecidos (ligados só como irmãos) têm um ponto comum por cima do grupo.
+- **Irmãos sem descendência** ficam encostados ao irmão mais próximo que tem família (o da
+  esquerda; sem esse, o da direita) e acompanham-no (`cling`, em `layoutPart()`). Antes ficavam por
+  baixo do ponto dos pais e, quando esse irmão ia para cima dos seus filhos, ficavam sozinhos longe
+  dele: a Katija ficava a 1600 px das irmãs Aissa e Halima, que não têm filhos registados.
+- Irmãos sem pais conhecidos (ligados só como irmãos) têm por cima um «?» pai e um «?» mãe (ver
+  «Pais em falta»). Os que não têm descendência ficam encostados ao irmão do lado, quando está seguido
+  na linha (nada mais os puxa: sem isto ficavam onde calhasse, como o Adamo e o Ismael Amade Aba a
+  2800 px da irmã Katija Amade Abá).
 
 ## 4. Casais que ligam duas famílias
 
@@ -160,6 +167,30 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   (distância 4).
 - Cada geração fica a `PERSON_H + ROW_GAP` (76 + 92 px) da seguinte.
 
+## Pais em falta («?»)
+
+`missingParents()`, `layoutPart()`; `MissingNode` em [`nodes.tsx`](../apps/web/src/tree/nodes.tsx)
+
+Um cartão «?» lembra quem falta, na cor do género (azul o pai, rosa a mãe; cinzento quando o outro
+progenitor não tem género indicado: «Pai ou mãe»).
+
+- **Casal com um só progenitor** (filhos com pai ou mãe por indicar): o «?» fica no bloco desse
+  progenitor, por baixo dele. Com outro cônjuge, o progenitor fica ao meio e cada casamento tem o seu
+  ponto do lado direito, como quem tem vários cônjuges. Há um só «?» por pessoa, para todos os filhos
+  dela sem o outro progenitor (o Abba Abdula tem cinco filhos assim, cada um na sua união).
+- **Irmãos sem pais conhecidos:** um «?» pai e um «?» mãe por cima deles, no espaço livre da linha
+  de cima mais perto do meio dos irmãos (numa linha nova, se os irmãos estiverem na linha de topo).
+- Os «?» **só entram depois de decidida a ordem** de cada linha e não mudam a ordem: entrando como
+  pessoas no cálculo, contavam como casamentos e mudavam a forma dos blocos, e a árvore inteira
+  rearrumava-se (a largura subia de 15 600 para 19 900 px). O peso, a geração e as ilhas vêm dos dados.
+- Tocar num «?» (quem pode editar) abre «Adicionar pai» ou «Adicionar mãe» de um dos filhos, com o
+  género escolhido; a pessoa nova (ou já na árvore) fica no lugar do «?».
+- Não são pessoas: não aparecem na procura, nos Laços nem no livro.
+
+Pessoas que sabemos que existem mas de quem não se lembra o nome ficam registadas com o nome «?»
+(«Não sabemos o nome», no formulário): o cartão mostra «Nome desconhecido» e o «?» na cor do género.
+Quem não tem género indicado mostra «?» em vez das iniciais.
+
 ## 7. Linhas
 
 `assignBusLanes()` (`layout.ts`), `PartnerEdge` e `ChildEdge` (`edges.tsx`)
@@ -191,6 +222,13 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   mesmo que isso a ponha do lado oposto ao da ordem do texto.
 - Mudar uma prioridade (por exemplo, aceitar irmãos fora da ordem do texto em troca de filhos mais
   alinhados) é uma decisão de produto. Antes de mudar, convém medir numa árvore real.
+- O desenho é **sensível à ordem das linhas de cima**: mudar a ordem de um ou dois blocos no topo
+  muda a ordem de todos os descendentes e a pesquisa de trocas cai noutro arranjo, muitas vezes pior
+  (pôr o Adamo e o Ismael ao lado da irmã pela ordem subia a largura 12%). Por isso, o que só precisa
+  de espaço (os «?», encostar quem nada puxa) acerta-se depois da ordem, sem a mudar.
+- A maior parte do espaço vazio é a forma da árvore: as gerações do meio têm 124 e 134 pessoas e
+  as de cima e de baixo 6 a 8. Quem está nessas linhas fica rodeado de vazio, mas por baixo dos pais
+  (ou por cima dos filhos). Aproximá-los obrigava a tirá-los de lá.
 
 ## Como verificar uma alteração
 

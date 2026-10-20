@@ -1,4 +1,4 @@
-import { fullName, nameWithNickname, type Relation, type TreeGraph } from "@familia/shared";
+import { fullName, nameWithNickname, type Gender, type Relation, type TreeGraph } from "@familia/shared";
 import {
   Background,
   BackgroundVariant,
@@ -65,7 +65,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // relação escolhida tocando numa linha (ou no ponto do casal); exclusiva com a pessoa selecionada
   const [relPick, setRelPick] = useState<RelationPick | null>(null);
-  const [addReq, setAddReq] = useState<{ personId: string; relation: Relation } | null>(null);
+  const [addReq, setAddReq] = useState<{ personId: string; relation: Relation; gender?: Gender } | null>(null);
   const [animate, setAnimate] = useState(false);
   const [showNewPerson, setShowNewPerson] = useState(false);
   const [describeFor, setDescribeFor] = useState<string | null>(null);
@@ -171,6 +171,15 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           position: pos.persons.get(p.id) ?? { x: 0, y: 0 },
           data: { person: p, isolated: !linked.has(p.id) && graph.persons.length > 1 && p.id !== graph.tree.rootPersonId },
         })),
+        // pai ou mãe em falta: um "?" no lugar de quem falta
+        ...pos.missing.map<Node>((m) => ({
+          id: m.id,
+          type: "missing",
+          position: pos.persons.get(m.id)!,
+          data: { gender: m.gender, childId: m.childId, canAdd: canEdit },
+          selectable: false,
+          focusable: false,
+        })),
         ...graph.unions.map<Node>((u) => ({
           id: u.id,
           type: "union",
@@ -205,7 +214,22 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
             data: { busY: pos.busY.get(u.id), stackX: pos.stacked.get(c) },
             selectable: false,
           })),
-        ]),
+        ]).concat(
+          // "?" → ponto do casal (na vertical, a moldura já mostra o casal)
+          pos.missing.flatMap((m) =>
+            m.unionIds
+              .filter((id) => !pos.verticalUnions.has(id))
+              .map<Edge>((id) => ({
+                id: `${m.id}>${id}`,
+                source: m.id,
+                sourceHandle: "b",
+                target: id,
+                targetHandle: "t",
+                type: pos.sideUnions.has(id) ? "partnerSide" : "partner",
+                selectable: false,
+              })),
+          ),
+        ),
       );
       setBusy(false);
     });
@@ -276,7 +300,9 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
     () =>
       nodes.map((n) => {
         const m = n.type === "person" ? { ...n, selected: n.id === selectedId } : n;
-        const off = highlight && (n.type === "person" ? !highlight.persons.has(n.id) : n.type === "union" && !highlight.unions.has(n.id));
+        const off =
+          highlight &&
+          (n.type === "person" ? !highlight.persons.has(n.id) : n.type === "union" ? !highlight.unions.has(n.id) : n.type === "missing");
         return off ? { ...m, style: { opacity: 0.3 } } : m;
       }),
     [nodes, selectedId, highlight],
@@ -315,6 +341,13 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
     setSelectedId(id);
     setDetails(pinned && !isMobile);
     if (isMobile) focusPerson(id);
+  };
+  // "?" de um pai ou mãe em falta: indicar quem é (preenche o lugar no casal dos filhos)
+  const tapMissing = (n: Node) => {
+    const { gender, childId } = n.data as { gender: Gender; childId: string };
+    if (kinPicking || !canEdit) return;
+    closeSelection();
+    setAddReq({ personId: childId, relation: "parent", gender });
   };
   const tapRelation = (pick: RelationPick) => {
     if (kinPicking) return;
@@ -366,7 +399,9 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           edgeTypes={edgeTypes}
           nodesDraggable={false}
           nodesConnectable={false}
-          onNodeClick={(_, n) => (n.type === "person" ? tapNode(n.id) : n.type === "union" && tapRelation({ unionId: n.id }))}
+          onNodeClick={(_, n) =>
+            n.type === "person" ? tapNode(n.id) : n.type === "union" ? tapRelation({ unionId: n.id }) : n.type === "missing" && tapMissing(n)
+          }
           // ponto do casal e linhas partilhadas: o casal e os filhos; último troço até um filho: ele e os pais
           onEdgeClick={(ev, e) => tapRelation(edgePick(ev, e))}
           onPaneClick={() => !kinPicking && closeSelection()}

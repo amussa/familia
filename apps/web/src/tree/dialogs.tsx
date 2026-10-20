@@ -43,12 +43,15 @@ export function QuickAddDialog({
   graph,
   personId,
   relation,
+  gender,
   onClose,
   onCreated,
 }: {
   graph: TreeGraph;
   personId: string;
   relation: Relation;
+  /** género já sabido (ex.: tocou-se no "?" da mãe em falta) */
+  gender?: Gender;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -67,8 +70,9 @@ export function QuickAddDialog({
     onClose();
   }
 
+  const title = relation === "parent" && gender === "male" ? "Adicionar pai" : relation === "parent" && gender === "female" ? "Adicionar mãe" : relationTitle[relation];
   return (
-    <Modal title={`${relationTitle[relation]} · ${person.firstName}`} onClose={onClose}>
+    <Modal title={`${title} · ${person.firstName}`} onClose={onClose}>
       <div className="space-y-4">
         {relation === "child" && ownUnions.length > 1 && (
           <Field label="Filho/a de quem?">
@@ -105,7 +109,7 @@ export function QuickAddDialog({
         {mode === "new" ? (
           <PersonForm
             compact
-            initial={{ ...toFormValues(), gender: defaultGender(graph, person, relation) }}
+            initial={{ ...toFormValues(), gender: gender ?? defaultGender(graph, person, relation) }}
             pending={m.isPending}
             submitLabel="Adicionar"
             onSubmit={(newPerson) => done(m.mutateAsync({ ...base, newPerson }))}

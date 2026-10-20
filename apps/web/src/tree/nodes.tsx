@@ -1,4 +1,4 @@
-import { lifeSpan, nameWithNickname, type Person, type Relation } from "@familia/shared";
+import { lifeSpan, nameUnknown, nameWithNickname, type Gender, type Person, type Relation } from "@familia/shared";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { Plus, Star } from "lucide-react";
 import { createContext, memo, useContext, useLayoutEffect, useRef, useState } from "react";
@@ -20,6 +20,7 @@ export const TreeActionsContext = createContext<TreeActions>({
 
 export type PersonNodeType = Node<{ person: Person; isolated?: boolean }, "person">;
 export type UnionNodeType = Node<Record<string, never>, "union">;
+export type MissingNodeType = Node<{ gender: Gender; childId: string; canAdd: boolean }, "missing">;
 
 const genderStyle = {
   male: { ring: "bg-male-soft text-male", bar: "bg-male" },
@@ -36,8 +37,10 @@ function initials(p: Person) {
     .toUpperCase();
 }
 
+/** Lembrete: "?" em vez das iniciais quando falta o nome ou o género. */
 export function Avatar({ person, size = 48 }: { person: Person; size?: number }) {
   const g = genderStyle[person.gender];
+  const unknown = nameUnknown(person) || person.gender === "unknown";
   return person.hasPhoto ? (
     <img
       src={photoUrl(person)}
@@ -49,9 +52,9 @@ export function Avatar({ person, size = 48 }: { person: Person; size?: number })
   ) : (
     <div
       className={cx("rounded-full grid place-items-center font-semibold shrink-0", g.ring)}
-      style={{ width: size, height: size, fontSize: size * 0.36 }}
+      style={{ width: size, height: size, fontSize: size * (unknown ? 0.46 : 0.36) }}
     >
-      {initials(person)}
+      {unknown ? "?" : initials(person)}
     </div>
   );
 }
@@ -85,14 +88,14 @@ export const PersonNode = memo(function PersonNode({ data, selected }: NodeProps
         className={cx(
           "h-full rounded-2xl bg-card border flex items-center gap-3 pl-3 pr-3 overflow-hidden relative cursor-pointer transition-shadow",
           selected ? "border-brand shadow-[0_0_0_3px_rgba(47,107,79,0.18)] shadow-md" : "border-line shadow-sm hover:shadow-md",
-          data.isolated && !selected && "border-dashed border-muted/60",
+          (data.isolated || nameUnknown(p)) && !selected && "border-dashed border-muted/60",
         )}
       >
         <div className={cx("absolute left-0 top-0 bottom-0 w-1", g.bar)} />
         <Avatar person={p} />
         <div className={cx("min-w-0 flex-1", isRoot && "pr-2.5")} title={nameWithNickname(p)}>
           <div ref={nameRef} className="font-semibold text-[15px] leading-tight truncate">
-            {p.firstName}
+            {nameUnknown(p) ? <span className="font-normal italic text-[13px] text-ink/60">Nome desconhecido</span> : p.firstName}
             {nick && !nickBelow && <span className="font-normal text-ink/70"> {nick}</span>}
           </div>
           {p.lastName && <div className="text-sm leading-tight truncate text-ink/80">{p.lastName}</div>}
@@ -141,9 +144,37 @@ export const UnionNode = memo(function UnionNode() {
   );
 });
 
+const missingLabel: Record<Gender, string> = { male: "Pai", female: "Mãe", unknown: "Pai ou mãe" };
+
+/** Pai ou mãe em falta: um "?" no lugar de quem falta, como lembrete (tocar para indicar quem é). */
+export const MissingNode = memo(function MissingNode({ data }: NodeProps<MissingNodeType>) {
+  const g = genderStyle[data.gender];
+  return (
+    <div className="relative" style={{ width: PERSON_W, height: PERSON_H }} title={data.canAdd ? `Indicar ${missingLabel[data.gender].toLowerCase()}` : undefined}>
+      <Handle type="target" id="t" position={Position.Top} isConnectable={false} />
+      <div
+        className={cx(
+          "h-full rounded-2xl bg-card/60 border border-dashed border-muted/70 flex items-center gap-3 pl-3 pr-3 overflow-hidden relative transition-shadow",
+          data.canAdd ? "cursor-pointer hover:shadow-md" : "cursor-default",
+        )}
+      >
+        <div className={cx("absolute left-0 top-0 bottom-0 w-1 opacity-50", g.bar)} />
+        <div className={cx("rounded-full grid place-items-center font-semibold shrink-0", g.ring)} style={{ width: 48, height: 48, fontSize: 22 }}>
+          ?
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold text-[15px] leading-tight text-ink/70">{missingLabel[data.gender]}</div>
+          <div className="text-xs text-muted mt-0.5">em falta</div>
+        </div>
+      </div>
+      <Handle type="source" id="b" position={Position.Bottom} isConnectable={false} />
+    </div>
+  );
+});
+
 /** Moldura de um casal desenhado na vertical (ensaio de formatos). */
 export const FrameNode = memo(function FrameNode({ data }: NodeProps<Node<{ w: number; h: number }, "frame">>) {
   return <div className="rounded-[22px] border-2 border-brand/25 bg-brand-soft/40" style={{ width: data.w, height: data.h }} />;
 });
 
-export const nodeTypes = { person: PersonNode, union: UnionNode, frame: FrameNode };
+export const nodeTypes = { person: PersonNode, union: UnionNode, frame: FrameNode, missing: MissingNode };
