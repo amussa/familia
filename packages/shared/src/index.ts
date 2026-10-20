@@ -46,6 +46,9 @@ export const relationInput = z
     newPerson: personInput.optional(),
     // Para "child": a que união (casal) pertence o filho, quando há várias
     unionId: z.string().optional(),
+    // Para "parent": outros filhos que ficam com o mesmo pai/mãe (o "?" de vários filhos sem o outro
+    // progenitor); fica no lugar vago do casal de cada um
+    alsoFor: z.array(z.string()).max(200).optional(),
   })
   .refine((v) => !!v.existingId !== !!v.newPerson, {
     message: "Indique uma pessoa existente ou nova, não ambas",

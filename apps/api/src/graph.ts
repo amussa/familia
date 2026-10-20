@@ -150,6 +150,17 @@ export async function applyRelation(tx: Tx, treeId: string, input: RelationInput
         const unionId = theirs.length === 1 ? theirs[0].id : await createUnion(tx, treeId, other);
         await addChild(tx, unionId, x);
       }
+      // outros filhos com o mesmo pai/mãe em falta (cada um no seu casal): fica no lugar vago de cada
+      // casal; os casais que ficam iguais juntam-se num só (cleanupUnions)
+      const done = new Set(pu ? [pu.id] : []);
+      for (const y of input.alsoFor ?? []) {
+        const yu = g.parentUnion(y);
+        if (!yu || done.has(yu.id)) continue;
+        if (g.descendants(y).has(other) || g.partnersOf(y).includes(other)) badRequest("Essa pessoa não pode ser pai/mãe de todos");
+        if (yu.partnerA && yu.partnerB) badRequest("Um dos filhos já tem dois progenitores");
+        await tx.update(unions).set(yu.partnerA ? { partnerB: other } : { partnerA: other }).where(eq(unions.id, yu.id));
+        done.add(yu.id);
+      }
       break;
     }
 

@@ -1,10 +1,10 @@
 import { fullName, lifeSpan, nameWithNickname, type Gender, type Person, type Relation, type TreeGraph } from "@familia/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Network, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button, ErrorText, Field, Input, Modal, Segmented, cx } from "../components/ui";
 import { api } from "../lib/api";
-import { partnerOf, relatives } from "../lib/relations";
+import { nameList, partnerOf, relatives } from "../lib/relations";
 import { Avatar } from "./nodes";
 import { PersonForm, toFormValues } from "./PersonForm";
 
@@ -39,11 +39,17 @@ function defaultGender(graph: TreeGraph, person: Person, relation: Relation): Ge
   return "unknown";
 }
 
+/** Escolhas do diálogo de adicionar que voltam depois de escolher na árvore. */
+export type AddPickState = { chosen: string[]; unionId?: string };
+
 export function QuickAddDialog({
   graph,
   personId,
   relation,
   gender,
+  missingIn,
+  restore,
+  onPickInTree,
   onClose,
   onCreated,
 }: {
@@ -52,17 +58,37 @@ export function QuickAddDialog({
   relation: Relation;
   /** género já sabido (ex.: tocou-se no "?" da mãe em falta) */
   gender?: Gender;
+  /** "?" de um pai ou mãe em falta: os casais a que falta (pode ficar em todos) */
+  missingIn?: string[];
+  /** de volta de "Escolher na árvore": as escolhas de antes e a pessoa tocada (se houver) */
+  restore?: AddPickState & { pickedId?: string };
+  /** escolher a pessoa tocando-lhe na árvore (o diálogo fecha e volta depois); `exclude`: quem não pode ser */
+  onPickInTree?: (state: AddPickState & { exclude: string[] }) => void;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
-  const person = graph.persons.find((p) => p.id === personId)!;
-  const [mode, setMode] = useState<"new" | "existing">("new");
-  const ownUnions = relatives(graph, personId).ownUnions;
+  const [mode, setMode] = useState<"new" | "existing">(restore ? "existing" : "new");
   const byId = new Map(graph.persons.map((p) => [p.id, p]));
-  const [unionId, setUnionId] = useState(ownUnions[0]?.id);
+  // "?": os filhos de cada casal a que falta; o pai/mãe fica nos casais escolhidos (todos, à partida)
+  const missing = (missingIn ?? []).map((id) => graph.unions.find((u) => u.id === id)).filter((u) => !!u && u.children.length > 0);
+  const [chosen, setChosen] = useState(() => restore?.chosen ?? missing.map((u) => u!.id));
+  const targets = missing.filter((u) => chosen.includes(u!.id)).map((u) => u!.children[0]);
+  const child = targets[0] ?? personId;
+  const person = byId.get(child)!;
+  const ownUnions = relatives(graph, child).ownUnions;
+  const [unionId, setUnionId] = useState(restore?.unionId ?? ownUnions[0]?.id);
+  const exclude = [child, ...targets];
+  // escolhida na árvore: confirma-se antes de ligar (um toque ao lado não liga ninguém)
+  const [pickedId, setPickedId] = useState(restore?.pickedId);
+  const picked = pickedId && !exclude.includes(pickedId) ? byId.get(pickedId) : undefined;
 
   const m = useGraphMutation(graph.tree.id, api.relate.bind(null, graph.tree.id));
-  const base = { relation, personId, unionId: relation === "child" && ownUnions.length > 1 ? unionId : undefined };
+  const base = {
+    relation,
+    personId: child,
+    unionId: relation === "child" && ownUnions.length > 1 ? unionId : undefined,
+    alsoFor: targets.length > 1 ? targets.slice(1) : undefined,
+  };
 
   async function done(p: Promise<{ personId: string }>) {
     const r = await p;
@@ -70,10 +96,37 @@ export function QuickAddDialog({
     onClose();
   }
 
+  const word = gender === "male" ? "Pai" : gender === "female" ? "Mãe" : "Pai ou mãe";
   const title = relation === "parent" && gender === "male" ? "Adicionar pai" : relation === "parent" && gender === "female" ? "Adicionar mãe" : relationTitle[relation];
+  const childrenOf = (u: (typeof missing)[number]) => u!.children.map((c) => byId.get(c)).filter((p): p is Person => !!p);
   return (
-    <Modal title={`${title} · ${person.firstName}`} onClose={onClose}>
+    <Modal title={missing.length ? title : `${title} · ${person.firstName}`} onClose={onClose}>
       <div className="space-y-4">
+        {missing.length > 1 && (
+          // filhos em casais diferentes (talvez de mães ou pais diferentes): escolher de quem é
+          <Field label={`${word} de`}>
+            <div className="flex flex-wrap gap-2">
+              {missing.map((u) => (
+                <button
+                  key={u!.id}
+                  type="button"
+                  onClick={() => setChosen((c) => (c.includes(u!.id) ? (c.length > 1 ? c.filter((x) => x !== u!.id) : c) : [...c, u!.id]))}
+                  className={cx(
+                    "px-3 h-9 rounded-xl border text-sm cursor-pointer",
+                    chosen.includes(u!.id) ? "border-brand bg-brand-soft font-medium" : "border-line bg-card text-muted line-through",
+                  )}
+                >
+                  {nameList(childrenOf(u))}
+                </button>
+              ))}
+            </div>
+          </Field>
+        )}
+        {missing.length === 1 && (
+          <p className="text-sm text-muted">
+            {word} de {nameList(childrenOf(missing[0]))}
+          </p>
+        )}
         {relation === "child" && ownUnions.length > 1 && (
           <Field label="Filho/a de quem?">
             <div className="flex flex-wrap gap-2">
@@ -114,10 +167,34 @@ export function QuickAddDialog({
             submitLabel="Adicionar"
             onSubmit={(newPerson) => done(m.mutateAsync({ ...base, newPerson }))}
           />
+        ) : picked ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-brand/40 bg-brand-soft/40 p-3">
+              <Avatar person={picked} size={40} />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium truncate">{nameWithNickname(picked)}</span>
+                <span className="block text-xs text-muted">{lifeSpan(picked)}</span>
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" onClick={() => setPickedId(undefined)}>
+                Escolher outra
+              </Button>
+              <Button className="flex-1" disabled={m.isPending} onClick={() => done(m.mutateAsync({ ...base, existingId: picked.id })).catch(() => {})}>
+                {m.isPending ? "A guardar…" : "Confirmar"}
+              </Button>
+            </div>
+            <ErrorText error={m.error} />
+          </div>
         ) : (
           <>
+            {onPickInTree && (
+              <Button variant="secondary" className="w-full" onClick={() => onPickInTree({ chosen, unionId, exclude })}>
+                <Network size={16} /> Escolher na árvore
+              </Button>
+            )}
             <PersonPicker
-              persons={graph.persons.filter((p) => p.id !== personId)}
+              persons={graph.persons.filter((p) => !exclude.includes(p.id))}
               onPick={(p) => done(m.mutateAsync({ ...base, existingId: p.id })).catch(() => {})}
             />
             <ErrorText error={m.error} />

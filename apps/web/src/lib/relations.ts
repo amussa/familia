@@ -21,3 +21,9 @@ export function relatives(graph: TreeGraph, id: string) {
 export function partnerOf(u: Union, id: string) {
   return u.partnerA === id ? u.partnerB : u.partnerA;
 }
+
+/** Primeiros nomes em lista: "Omar, Zorah e Aissa". */
+export function nameList(ps: Pick<Person, "firstName">[]) {
+  const n = ps.map((p) => p.firstName);
+  return n.length > 1 ? `${n.slice(0, -1).join(", ")} e ${n[n.length - 1]}` : (n[0] ?? "");
+}

@@ -2,6 +2,7 @@ import { lifeSpan, nameWithNickname, shortName, type Person, type Relation, type
 import { ChevronRight, Heart, MoreHorizontal, Sparkles, Users, X } from "lucide-react";
 import { useState } from "react";
 import { cx } from "../components/ui";
+import { nameList } from "../lib/relations";
 import type { MissingParent } from "./layout";
 import { Avatar, MissingAvatar, missingLabel } from "./nodes";
 import { RelationDialog, relationWord } from "./RelationDialog";
@@ -160,12 +161,6 @@ export function missingEdges(graph: TreeGraph, missing: MissingParent) {
   return ids;
 }
 
-/** "Omar, Zorah e Aissa" */
-const list = (ps: Person[]) => {
-  const n = ps.map((p) => p.firstName);
-  return n.length > 1 ? `${n.slice(0, -1).join(", ")} e ${n[n.length - 1]}` : (n[0] ?? "");
-};
-
 /**
  * "?" escolhido (pai ou mãe em falta), compacto como o da pessoa: de quem falta (a relação fica em
  * destaque na árvore), o link para indicar quem é e, com IA, "Descrever a família" (do pai ou da mãe
@@ -206,8 +201,8 @@ export function MissingBar({
         >
           <MissingAvatar gender={missing.gender} size={44} />
           <span className="min-w-0 flex-1">
-            <span className="block font-semibold truncate" title={`${word} de ${list(children)}`}>
-              {word} de {list(children)}
+            <span className="block font-semibold truncate" title={`${word} de ${nameList(children)}`}>
+              {word} de {nameList(children)}
             </span>
             <span className="flex items-center gap-1 text-sm text-brand font-medium">
               <span className="text-muted font-normal">em falta{canEdit && " ·"}</span>

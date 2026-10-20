@@ -185,10 +185,16 @@ progenitor não tem género indicado: «Pai ou mãe»).
   rearrumava-se (a largura subia de 15 600 para 19 900 px). O peso, a geração e as ilhas vêm dos dados.
 - Tocar num «?» escolhe-o, como a uma pessoa: as linhas do casal e dos filhos ficam a verde e, em
   baixo, o painel compacto diz de quem falta («Mãe de Omar, Zorah e Aissa · em falta»). Para quem
-  pode editar, «Adicionar mãe ›» (como o «Ver detalhes») abre o formulário de um dos filhos, com o
-  género escolhido, e a pessoa nova (ou já na árvore) fica no lugar do «?»; com IA, «Descrever a
-  família» do pai ou da mãe conhecido (sem nenhum, do primeiro irmão). O formulário não abre logo,
-  para se ver a relação primeiro.
+  pode editar, «Adicionar mãe ›» (como o «Ver detalhes») abre o formulário com o género escolhido;
+  com IA, «Descrever a família» do pai ou da mãe conhecido (sem nenhum, do primeiro irmão). O
+  formulário não abre logo, para se ver a relação primeiro.
+- No formulário, a pessoa indicada fica no lugar do «?» de **todos** os filhos («Mãe de Omar, Zorah e
+  Aissa»). Quando os filhos estão em casais diferentes (o Abba Abdula tem cinco, cada um no seu), cada
+  um pode ser tirado (por exemplo, se tiver outra mãe); os casais que ficam iguais juntam-se num só
+  (`alsoFor` em `applyRelation()` e `mergeDuplicateUnions()`, na API).
+- Em «Já está na árvore» (neste e nos outros formulários de adicionar familiar), «Escolher na árvore»
+  fecha o formulário, como nos Laços: toca-se na pessoa e o formulário volta com ela, para confirmar
+  (um toque ao lado não liga ninguém); «Cancelar» volta ao formulário como estava.
 - Não são pessoas: não aparecem na procura, nos Laços nem no livro.
 
 Pessoas que sabemos que existem mas de quem não se lembra o nome ficam registadas com o nome «?»

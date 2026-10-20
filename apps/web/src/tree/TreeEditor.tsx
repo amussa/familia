@@ -14,7 +14,7 @@ import { LoaderCircle, LocateFixed, Network, Search, Sparkles, UserPlus, Waypoin
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Button, Input, Modal, cx } from "../components/ui";
 import { api } from "../lib/api";
-import { personForAccount, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
+import { personForAccount, QuickAddDialog, searchPersons, useGraphMutation, type AddPickState } from "./dialogs";
 import { useTheme } from "../lib/theme";
 import { FORMATS, type Format } from "./format";
 import { layoutTree, PERSON_H, PERSON_W, type LayoutResult, type MissingParent } from "./layout";
@@ -68,7 +68,10 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
   // pais em falta ("?") do último desenho e o escolhido (exclusivo com a pessoa e com a relação)
   const [missing, setMissing] = useState<MissingParent[]>([]);
   const [missingPick, setMissingPick] = useState<string | null>(null);
-  const [addReq, setAddReq] = useState<{ personId: string; relation: Relation; gender?: Gender } | null>(null);
+  type AddReq = { personId: string; relation: Relation; gender?: Gender; missingIn?: string[]; restore?: AddPickState & { pickedId?: string } };
+  const [addReq, setAddReq] = useState<AddReq | null>(null);
+  // a escolher na árvore a pessoa para o diálogo de adicionar (fecha e volta depois, como nos Laços)
+  const [addPicking, setAddPicking] = useState<{ req: AddReq; state: AddPickState; exclude: string[] } | null>(null);
   const [animate, setAnimate] = useState(false);
   const [showNewPerson, setShowNewPerson] = useState(false);
   const [describeFor, setDescribeFor] = useState<string | null>(null);
@@ -344,6 +347,12 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
     onKinship(true);
   };
   const tapNode = (id: string) => {
+    if (addPicking) {
+      if (addPicking.exclude.includes(id)) return;
+      setAddReq({ ...addPicking.req, restore: { ...addPicking.state, pickedId: id } });
+      setAddPicking(null);
+      return;
+    }
     if (kinPicking) {
       const { slot, pick } = kinPicking;
       // a mesma pessoa não pode estar dos dois lados
@@ -359,7 +368,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
   // "?" de um pai ou mãe em falta: mostra a relação (o casal e os filhos) e o painel com o link para
   // indicar quem é; o formulário só abre a pedido
   const tapMissing = (id: string) => {
-    if (kinPicking) return;
+    if (kinPicking || addPicking) return;
     setSelectedId(null);
     setDetails(false);
     setRelPick(null);
@@ -367,7 +376,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
     if (isMobile) focusPerson(id);
   };
   const tapRelation = (pick: RelationPick) => {
-    if (kinPicking) return;
+    if (kinPicking || addPicking) return;
     setSelectedId(null);
     setDetails(false);
     setMissingPick(null);
@@ -411,7 +420,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
       <div className="relative h-full">
         <ReactFlow
           colorMode={theme}
-          className={cx(animate && "tree-animate", kinPicking && "tree-picking")}
+          className={cx(animate && "tree-animate", (kinPicking || addPicking) && "tree-picking")}
           nodes={shownNodes}
           edges={shownEdges}
           nodeTypes={nodeTypes}
@@ -423,7 +432,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           }
           // ponto do casal e linhas partilhadas: o casal e os filhos; último troço até um filho: ele e os pais
           onEdgeClick={(ev, e) => tapRelation(edgePick(ev, e))}
-          onPaneClick={() => !kinPicking && closeSelection()}
+          onPaneClick={() => !kinPicking && !addPicking && closeSelection()}
           zoomOnDoubleClick={false}
           // no computador o scroll (dois dedos no trackpad, roda do rato, Shift+roda) desloca o mapa;
           // o zoom fica no gesto de pinça, em Ctrl/⌘+roda e nos botões
@@ -449,8 +458,8 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
 
         {graph.persons.length > 0 && (
           <div className="absolute top-3 inset-x-3 z-10 flex gap-2 pointer-events-none [&>*]:pointer-events-auto">
-            <SearchBox graph={graph} onPick={kinPicking ? (id) => focusPerson(id) : select} onLocateRoot={() => graph.tree.rootPersonId && focusPerson(graph.tree.rootPersonId, 1)} />
-            {canEdit && !kinPicking && (
+            <SearchBox graph={graph} onPick={kinPicking || addPicking ? (id) => focusPerson(id) : select} onLocateRoot={() => graph.tree.rootPersonId && focusPerson(graph.tree.rootPersonId, 1)} />
+            {canEdit && !kinPicking && !addPicking && (
               <Button
                 className={cx("ml-auto shrink-0 shadow-md px-3 sm:px-4", selected && details && !isMobile && "md:mr-[388px]")}
                 onClick={() => setShowNewPerson(true)}
@@ -473,9 +482,9 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           </div>
         )}
 
-        {graph.persons.length > 0 && tip && !selected && !relation && !picked && !path && !kinPicking && <AppTip tip={tip} onDismiss={dismissTip} />}
+        {graph.persons.length > 0 && tip && !selected && !relation && !picked && !path && !kinPicking && !addPicking && <AppTip tip={tip} onDismiss={dismissTip} />}
 
-        {graph.persons.length > 0 && canEdit && !selected && !relation && !picked && !path && !tip && !kinPicking && (
+        {graph.persons.length > 0 && canEdit && !selected && !relation && !picked && !path && !tip && !kinPicking && !addPicking && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
             <div className="text-xs text-muted bg-card/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
               {isMobile ? "Toque" : "Clique"} numa pessoa para adicionar familiares
@@ -511,13 +520,18 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           </div>
         )}
 
-        {kinPicking && (
+        {(kinPicking || addPicking) && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-3 z-10 flex justify-center pointer-events-none">
             <div className="pointer-events-auto flex items-center gap-2 max-w-full bg-card border border-brand/40 rounded-full shadow-lg pl-4 pr-1 py-1 text-sm">
               <Network size={16} className="text-brand shrink-0" />
               <span className="truncate">{isMobile ? "Toque" : "Clique"} numa pessoa na árvore</span>
               <button
-                onClick={() => endKinPicking(kinPicking.pick)}
+                onClick={() => {
+                  if (kinPicking) return endKinPicking(kinPicking.pick);
+                  // de volta ao diálogo, como estava
+                  setAddReq({ ...addPicking!.req, restore: addPicking!.state });
+                  setAddPicking(null);
+                }}
                 className="shrink-0 h-8 px-3 rounded-full text-muted font-medium hover:text-ink hover:bg-ink/5 cursor-pointer"
               >
                 Cancelar
@@ -589,7 +603,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
             graph={graph}
             missing={picked}
             canEdit={canEdit}
-            onAdd={() => setAddReq({ personId: picked.childId, relation: "parent", gender: picked.gender })}
+            onAdd={() => setAddReq({ personId: picked.childId, relation: "parent", gender: picked.gender, missingIn: picked.unionIds })}
             onDescribe={canEdit && graph.aiEnabled ? setDescribeFor : undefined}
             onClose={closeSelection}
           />
@@ -643,6 +657,11 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           <QuickAddDialog
             graph={graph}
             {...addReq}
+            onPickInTree={({ exclude, ...state }) => {
+              setAddPicking({ req: { ...addReq, restore: undefined }, state, exclude });
+              setAddReq(null);
+              closeSelection();
+            }}
             onClose={() => setAddReq(null)}
             onCreated={(id) => {
               focusNext.current = id;
