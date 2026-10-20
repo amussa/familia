@@ -24,7 +24,7 @@ export interface Kinship {
   steps: Step[];
   /** o que B é de A ("primo") */
   bToA: string;
-  /** a mesma ligação uma geração acima: "O pai de Rui é primo direito da mãe de Ana." */
+  /** a mesma ligação uma geração acima: "O pai de Rui é primo directo da mãe de Ana." */
   hint: string | null;
   /** "Ana é filha de Carlos, que é irmão de Rosa, que é mãe de Pedro." */
   story: string;
@@ -274,7 +274,7 @@ const parentRef = (g: Gender, of = false) =>
 
 /**
  * Parentes de sangue, explicados uma geração acima: o que o pai/mãe de B é do pai/mãe de A
- * ("O pai de Rui é primo direito da mãe de Ana."), ou só de um dos lados ("Rui é irmão da mãe de Ana.").
+ * ("O pai de Rui é primo directo da mãe de Ana."), ou só de um dos lados ("Rui é irmão da mãe de Ana.").
  * Pais, filhos e irmãos não precisam de explicação.
  */
 function hintFor(steps: Step[], a: string, b: string, gender: (id: string) => Gender, name: (id: string) => string): string | null {
@@ -288,7 +288,7 @@ function hintFor(steps: Step[], a: string, b: string, gender: (id: string) => Ge
   const pb = fromB ? steps[steps.length - 1].from : b;
   let rel = bloodWord(segment(sub), gender, pa);
   if (!rel) return null;
-  if (rel === cousin(2, gender(pb))) rel += gender(pb) === "female" ? " direita" : " direito";
+  if (rel === cousin(2, gender(pb))) rel += gender(pb) === "female" ? " directa" : " directo";
   const subject = fromB ? `${parentRef(gender(pb))} de ${name(b)}` : name(b);
   const object = fromA ? `${parentRef(gender(pa), true)} de ${name(a)}` : `de ${name(a)}`;
   return `${subject[0].toUpperCase()}${subject.slice(1)} é ${rel} ${object}.`;
