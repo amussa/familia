@@ -103,6 +103,11 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   Havendo várias ilhas, são encaixadas uma a uma, começando pela que fica mais perto. Não mexem nas
   famílias de sangue. Exemplo: a família Issá fica encostada à esquerda, do lado do Zuneide e do
   Issufo.
+  Só as famílias pequenas (até 9 pessoas) ficam à parte. Uma grande encaixada ao lado da árvore fica um
+  bloco afastado de tudo: a família da Rossana e do Abdul Cadre (19 pessoas, ligada pelo filho Momade
+  Amin, casado com a Farida Mussa) ficava na ponta direita, com as duas linhas de cima longe do resto.
+  Por isso fica dentro da árvore, como as outras (na árvore real, o espaço vazio desceu 27%). Pôr
+  também as pequenas dentro da árvore deixava-a pior.
 - Nos outros casos, o casal fica na família onde está **mais a meio** dos irmãos, para essa
   família não ser partida. Exemplo: se um cônjuge é o 2.º de 4 irmãos e o outro o 1.º de 5, o
   casal fica com os irmãos do primeiro.
@@ -148,7 +153,15 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   em `placeRow()`.
 - A última passagem é de cima para baixo: no fim, os filhos ficam alinhados com os pais.
 - **Ajuste final:** o programa experimenta mover cada grupo de famílias para outras posições da
-  sua linha e mantém a mudança só se a distância total entre filhos e pais diminuir.
+  sua linha e mantém a mudança só se a distância total entre filhos e pais diminuir. Os filhos dos
+  vários casamentos da mesma pessoa (meios-irmãos) ficam juntos nestas trocas: separados, o pai (ao
+  meio, entre os cônjuges) não ficava por cima de nenhum dos grupos (os filhos do Suleiman Mussa com a
+  Meru iam para a ponta, a 2300 px dele). Na árvore real, a distância média dos filhos aos pais desceu
+  11%.
+- **Pais com todos os filhos casados para fora** (com a família do cônjuge) ficam perto deles: só os
+  pais vão ter com os filhos, que continuam com a família do cônjuge. Sem isto nada os prendia ao resto
+  da árvore: a Zuleika e o Vali (os dois filhos casaram para fora; o Vali está com a família dela) e os
+  pais dela ficavam na ponta, e arrastavam a ilha da Rossana e do Abdul Cadre para longe.
 - **Aproximar as famílias:** no fim, o programa fecha os corredores vazios que atravessam todas as
   linhas de cima a baixo. Tudo o que está à direita de um corredor anda para a esquerda, por isso
   ninguém se cruza nem se sobrepõe, e as ligações que atravessam o corredor só encurtam. Entre fechos,
@@ -250,6 +263,12 @@ Quem não tem género indicado mostra «?» em vez das iniciais.
   muda a ordem de todos os descendentes e a pesquisa de trocas cai noutro arranjo, muitas vezes pior
   (pôr o Adamo e o Ismael ao lado da irmã pela ordem subia a largura 12%). Por isso, o que só precisa
   de espaço (os «?», encostar quem nada puxa) acerta-se depois da ordem, sem a mudar.
+- A ordem dos irmãos é fixa, e os filhos de cada um podem ficar noutra ordem na linha de baixo (por
+  causa dos casamentos entre ramos). O Suleiman Mussa vem antes dos irmãos Ibrahim e Farida, mas os
+  filhos dele ficam à direita dos filhos da Farida: o Suleiman não pode passar para cima deles, e fica
+  vazio por cima deles. Deixar os irmãos sem data trocar de lugar quando a ordem cruza a dos filhos
+  foi testado e piorava a árvore (mais 66% de espaço vazio; só na última passagem, mais 9%), por isso
+  não se faz.
 - A maior parte do espaço vazio é a forma da árvore: as gerações do meio têm 124 e 134 pessoas e
   as de cima e de baixo 6 a 8. Quem está nessas linhas fica rodeado de vazio, mas por baixo dos pais
   (ou por cima dos filhos). Aproximá-los obrigava a tirá-los de lá.

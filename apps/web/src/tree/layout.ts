@@ -448,7 +448,6 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
       .map((c) => norm.get(blockOf.get(c)!)!);
     return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined;
   };
-
   for (let pass = 0; pass < 6; pass++)
     for (const [, row] of rows) {
       // unidades: cada família (irmãos pela ordem guardada) ou um bloco sem pais na árvore
@@ -722,6 +721,19 @@ function layoutPart(
       .map((c) => c.map((bi) => unitOf.get(bi)!).filter((un) => !seen.has(un) && (seen.add(un), true)))
       .filter((c) => c.length);
   });
+  // filhos dos vários casamentos da mesma pessoa (meios-irmãos) começam juntos e ficam juntos nas trocas:
+  // senão a pesquisa de trocas separava-os e o pai (ao meio, entre os cônjuges) não ficava por cima de
+  // nenhum dos grupos (os filhos do Suleiman Mussa com a Meru iam para a ponta, a 2300 px dele)
+  const hubOf = (un: Unit) => {
+    const u = home.get(un.blocks[0]);
+    const p = u && (u.partnerA ?? u.partnerB);
+    return p ? blockOfId.get(p) : undefined;
+  };
+  for (const cs of unitChains)
+    for (let i = cs.length - 2; i >= 0; i--) {
+      const a = hubOf(cs[i][0]);
+      if (a !== undefined && a === hubOf(cs[i + 1][0])) cs.splice(i, 2, [...cs[i], ...cs[i + 1]]);
+    }
   // irmãos sem descendência encostam-se ao irmão mais próximo que tem família (o da esquerda; sem esse,
   // o da direita) e acompanham-no. Senão ficavam por baixo do ponto dos pais e, quando esse irmão ia
   // para cima dos seus filhos, ficavam sozinhos longe dele (a Katija a 1600 px das irmãs Aissa e Halima)
@@ -783,15 +795,28 @@ function layoutPart(
   const unitRowIndex = new Map<Unit, number>();
   unitRows.forEach((row, k) => row.forEach((un) => unitRowIndex.set(un, k)));
   const kidRows = new Map<string, { row: number; kids: Spot[] }[]>();
+  // pais com todos os filhos casados para fora (com a família do cônjuge): ficam perto deles. Só os pais
+  // vão ter com os filhos, que não são puxados. Senão nada os prendia ao resto da árvore: a Zuleika e o
+  // Vali (os dois filhos casaram para fora; o Vali está com a família dela) e os pais dela ficavam na
+  // ponta, e arrastavam a ilha da Rossana e do Abdul Cadre para longe
+  const onlyAway = new Set<string>();
   for (const u of familyUnions) {
-    const byRow = new Map<number, Spot[]>();
-    for (const c of u.children) {
-      if (!where.has(c) || detached.has(c) || away.has(c)) continue;
-      const s = spotOf.get(c)!;
-      const k = unitRowIndex.get(s.un)!;
-      byRow.set(k, [...(byRow.get(k) ?? []), s]);
+    const rowsOf = (keep: (c: string) => boolean) => {
+      const byRow = new Map<number, Spot[]>();
+      for (const c of u.children) {
+        if (!where.has(c) || !keep(c)) continue;
+        const s = spotOf.get(c)!;
+        const k = unitRowIndex.get(s.un)!;
+        byRow.set(k, [...(byRow.get(k) ?? []), s]);
+      }
+      return [...byRow].map(([row, kids]) => ({ row, kids }));
+    };
+    let groups = rowsOf((c) => !detached.has(c) && !away.has(c));
+    if (!groups.length) {
+      groups = rowsOf(() => true);
+      if (groups.length) onlyAway.add(u.id);
     }
-    kidRows.set(u.id, [...byRow].map(([row, kids]) => ({ row, kids })));
+    kidRows.set(u.id, groups);
   }
   const groupCenter = (kids: Spot[]) => {
     let lo = Infinity;
@@ -806,7 +831,7 @@ function layoutPart(
   const rowGroups = (u: Union) => kidRows.get(u.id)!.map((g) => ({ center: groupCenter(g.kids), n: g.kids.length }));
   // por linha: os casais com filhos nessa linha (para baixo) e os casais dessa linha (para cima)
   const downOf = unitRows.map((_, k) =>
-    familyUnions.flatMap((u) => kidRows.get(u.id)!.filter((g) => g.row === k).map((g) => ({ u, kids: g.kids }))),
+    familyUnions.filter((u) => !onlyAway.has(u.id)).flatMap((u) => kidRows.get(u.id)!.filter((g) => g.row === k).map((g) => ({ u, kids: g.kids }))),
   );
   const upOf = unitRows.map((_, k) => familyUnions.filter((u) => unitRowIndex.get(unionSpot.get(u.id)!.un) === k));
   const unitWeight = new Float64Array(unitCount);
@@ -1072,6 +1097,12 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
   const kin = kinshipDistance(persons, unions, gen);
   const detached = detachedInLaws(coupleBlocks(persons, unions), unions, kin);
   const { island, links } = islandsOf(persons, unions, detached, kin);
+  // só as famílias pequenas ficam à parte: uma grande (10 pessoas ou mais) encaixada ao lado da árvore
+  // ficava um bloco afastado de tudo (a da Rossana e do Abdul Cadre, 19 pessoas, ficava à direita, longe
+  // do resto) e fica dentro da árvore
+  const islandSize = new Map<number, number>();
+  for (const i of island.values()) islandSize.set(i, (islandSize.get(i) ?? 0) + 1);
+  for (const [id, i] of [...island]) if (islandSize.get(i)! >= 10) island.delete(id);
   // pais em falta (cartões "?"): só entram no desenho depois de decidida a ordem de cada linha
   const { filled, missing } = missingParents(persons, unions, gen, kin);
   const globalParent = new Map<string, Union>();
