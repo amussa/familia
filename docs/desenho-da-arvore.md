@@ -165,6 +165,11 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   perto da raiz ficam mais perto do sítio certo, e as mais afastadas cedem. Exemplo: os filhos do
   Mussa Ibraimo (netos do Ibrahimo Sulemangy, distância 2) pesam mais do que os do Roque
   (distância 4).
+- **Quem não tem pais no desenho fica por cima dos filhos:** no fim, quem nada puxa para cima (sem pais
+  na árvore, ou só com os «?») vai para cima do meio dos filhos, no espaço livre entre os vizinhos da
+  linha, sem mexer em mais ninguém. A última passagem (de cima para baixo) ainda pode empurrar os filhos
+  para o lado numa linha cheia, e só os pais podem ir ter com eles: o casal Mahomed Issá e Mariamo Hagi
+  Suleman ficava 350 px ao lado dos filhos.
 - Cada geração fica a `PERSON_H + ROW_GAP` (76 + 92 px) da seguinte.
 
 ## Pais em falta («?»)

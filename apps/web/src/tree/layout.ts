@@ -917,9 +917,31 @@ function layoutPart(
   }
   collapse();
 
+  const pulledByParents = (un: Unit) => un.blocks.some((bi) => blocks[bi].some((id) => unionLocalX.has(parentUnion.get(id)?.id ?? "")));
+  // quem não tem pais neste desenho fica por cima do meio dos filhos: a última passagem (de cima para
+  // baixo) ainda pode ter empurrado os filhos para o lado, e só ele pode ir ter com eles (o casal Mahomed
+  // Issá e Mariamo ficava 350 px ao lado dos filhos). Anda no espaço livre entre os vizinhos da linha,
+  // sem mexer em mais ninguém.
+  for (const row of unitRows) {
+    const s = [...row].sort((a, b) => xs[a.i] - xs[b.i]);
+    s.forEach((un, k) => {
+      if (pulledByParents(un)) return;
+      const shifts = familyUnions
+        .filter((u) => unionSpot.get(u.id)!.un === un)
+        .flatMap((u) => {
+          const gs = rowGroups(u);
+          const n = gs.reduce((a, g) => a + g.n, 0);
+          return n ? [gs.reduce((a, g) => a + g.center * g.n, 0) / n - unionX(u)] : [];
+        });
+      if (!shifts.length) return;
+      const lo = k > 0 ? xs[s[k - 1].i] + s[k - 1].w + BLOCK_GAP : -Infinity;
+      const hi = k < s.length - 1 ? xs[s[k + 1].i] - BLOCK_GAP - un.w : Infinity;
+      xs[un.i] = Math.min(hi, Math.max(lo, xs[un.i] + shifts.reduce((a, d) => a + d, 0) / shifts.length));
+    });
+  }
+
   // irmãos sem pais conhecidos e sem descendência ficam onde calhou (nada os puxa): encostados ao irmão
   // que está ao lado na linha, sem ninguém pelo meio (não mexe em mais nada)
-  const pulledByParents = (un: Unit) => un.blocks.some((bi) => blocks[bi].some((id) => unionLocalX.has(parentUnion.get(id)?.id ?? "")));
   for (const row of unitRows) {
     const s = [...row].sort((a, b) => xs[a.i] - xs[b.i]);
     s.forEach((un, k) => {
