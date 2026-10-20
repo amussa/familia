@@ -940,6 +940,34 @@ function layoutPart(
     });
   }
 
+  // quem ficou sozinho na linha, com muito vazio dos dois lados, encosta-se ao vizinho mais perto (o
+  // objetivo é não haver cartões isolados), desde que não ande mais de 4 cartões, fique a 3 cartões
+  // do filho mais perto e não se afaste mais de 400 px dos pais. O casal Mahomed Issá e Mariamo encosta
+  // assim à Farida Mussa (o filho mais perto fica a 600 px); os antepassados do topo e os netos
+  // sozinhos em baixo estão longe demais e ficam.
+  const CARD = PERSON_W + BLOCK_GAP;
+  for (const row of unitRows) {
+    const s = [...row].sort((a, b) => xs[a.i] - xs[b.i]);
+    s.forEach((un, k) => {
+      const gL = k > 0 ? xs[un.i] - (xs[s[k - 1].i] + s[k - 1].w) : Infinity;
+      const gR = k < s.length - 1 ? xs[s[k + 1].i] - (xs[un.i] + un.w) : Infinity;
+      if (Math.min(gL, gR) <= 300) return;
+      const d = gL <= gR ? BLOCK_GAP - gL : gR - BLOCK_GAP;
+      if (Math.abs(d) > 4 * CARD) return;
+      const ok = familyUnions
+        .filter((u) => unionSpot.get(u.id)!.un === un)
+        .every((u) => {
+          const kids = kidRows.get(u.id)!.flatMap((g) => g.kids.map(at));
+          return !kids.length || Math.min(...kids.map((c) => Math.abs(c - unionX(u) - d))) <= 3 * CARD;
+        });
+      const center = xs[un.i] + un.w / 2;
+      const parentsOk = un.blocks
+        .flatMap((bi) => blocks[bi].map((id) => parentUnion.get(id)))
+        .every((u) => !u || !unionLocalX.has(u.id) || Math.abs(unionX(u) - center - d) - Math.abs(unionX(u) - center) <= 400);
+      if (ok && parentsOk) xs[un.i] += d;
+    });
+  }
+
   // irmãos sem pais conhecidos e sem descendência ficam onde calhou (nada os puxa): encostados ao irmão
   // que está ao lado na linha, sem ninguém pelo meio (não mexe em mais nada)
   for (const row of unitRows) {

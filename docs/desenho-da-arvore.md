@@ -170,6 +170,12 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   linha, sem mexer em mais ninguém. A última passagem (de cima para baixo) ainda pode empurrar os filhos
   para o lado numa linha cheia, e só os pais podem ir ter com eles: o casal Mahomed Issá e Mariamo Hagi
   Suleman ficava 350 px ao lado dos filhos.
+- **Ninguém sozinho na linha, se der:** quem fica com mais de 300 px vazios dos dois lados encosta-se ao
+  vizinho mais perto, desde que não ande mais de 4 cartões, fique a 3 cartões do filho mais perto e não
+  se afaste mais de 400 px dos pais. O casal Mahomed Issá e Mariamo encosta à Farida Mussa (o filho mais
+  perto fica a 600 px, com a linha a seguir de lado). Os antepassados do topo e os netos sozinhos em
+  baixo estão a 1800–3400 px do vizinho: encostá-los tirava-os de cima dos filhos ou de baixo dos pais,
+  por isso ficam.
 - Cada geração fica a `PERSON_H + ROW_GAP` (76 + 92 px) da seguinte.
 
 ## Pais em falta («?»)
