@@ -24,7 +24,7 @@ export interface Kinship {
   steps: Step[];
   /** o que B é de A ("primo") */
   bToA: string;
-  /** a mesma ligação uma geração acima: "O pai de Rui é primo directo da mãe de Ana." */
+  /** o que B é do pai/mãe de A: "Rui Costa é primo directo de Carlos Silva, pai de Ana Silva." */
   hint: string | null;
   /** "Ana é filha de Carlos, que é irmão de Rosa, que é mãe de Pedro." */
   story: string;
@@ -269,29 +269,18 @@ function describeWord(steps: Step[], first: string, gender: (id: string) => Gend
   return "família por casamento";
 }
 
-const parentRef = (g: Gender, of = false) =>
-  g === "female" ? `${of ? "da" : "a"} mãe` : g === "male" ? `${of ? "do" : "o"} pai` : `${of ? "do" : "o"} pai/mãe`;
-
 /**
- * Parentes de sangue, explicados uma geração acima: o que o pai/mãe de B é do pai/mãe de A
- * ("O pai de Rui é primo directo da mãe de Ana."), ou só de um dos lados ("Rui é irmão da mãe de Ana.").
- * Pais, filhos e irmãos não precisam de explicação.
+ * O mesmo parentesco visto do pai/mãe de A por onde passa o caminho, com o nome dele/a
+ * ("Rui Costa é primo directo de Carlos Silva, pai de Ana Silva."). Sem pai/mãe no caminho
+ * (irmãos, pais, descendentes de A) ou sem nome para o parentesco, não há.
  */
 function hintFor(steps: Step[], a: string, b: string, gender: (id: string) => Gender, name: (id: string) => string): string | null {
-  const seg = segment(steps);
-  if (!seg.ok || (seg.up < 2 && seg.down < 2)) return null;
-  // com duas ou mais gerações de um lado, o primeiro passo desse lado é para o pai/mãe
-  const fromA = seg.up >= 2;
-  const fromB = seg.down >= 2;
-  const sub = steps.slice(fromA ? 1 : 0, fromB ? -1 : undefined);
-  const pa = fromA ? steps[0].to : a;
-  const pb = fromB ? steps[steps.length - 1].from : b;
-  let rel = bloodWord(segment(sub), gender, pa);
-  if (!rel) return null;
-  if (rel === cousin(2, gender(pb))) rel += gender(pb) === "female" ? " directa" : " directo";
-  const subject = fromB ? `${parentRef(gender(pb))} de ${name(b)}` : name(b);
-  const object = fromA ? `${parentRef(gender(pa), true)} de ${name(a)}` : `de ${name(a)}`;
-  return `${subject[0].toUpperCase()}${subject.slice(1)} é ${rel} ${object}.`;
+  if (steps.length < 2 || steps[0].move !== "parent") return null;
+  const p = steps[0].to;
+  let rel = describeWord(steps.slice(1), p, gender);
+  if (rel === "parente" || rel === "família por casamento") return null;
+  if (rel === cousin(2, gender(b))) rel += gender(b) === "female" ? " directa" : " directo";
+  return `${name(b)} é ${rel} de ${name(p)}, ${moveWord("parent", gender(p))} de ${name(a)}.`;
 }
 
 /** Parentesco entre A e B pelo caminho mais curto (ou só de sangue). */
@@ -340,7 +329,7 @@ export function kinship(graph: TreeGraph, a: string, b: string, bloodOnly = fals
     b,
     steps,
     bToA: describeWord(steps, a, gender),
-    hint: marriages ? null : hintFor(steps, a, b, gender, name),
+    hint: hintFor(steps, a, b, gender, name),
     story,
     connectors,
     degree: marriages ? null : seg.up + seg.down,
