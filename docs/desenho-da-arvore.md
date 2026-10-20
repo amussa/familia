@@ -183,8 +183,12 @@ progenitor não tem género indicado: «Pai ou mãe»).
 - Os «?» **só entram depois de decidida a ordem** de cada linha e não mudam a ordem: entrando como
   pessoas no cálculo, contavam como casamentos e mudavam a forma dos blocos, e a árvore inteira
   rearrumava-se (a largura subia de 15 600 para 19 900 px). O peso, a geração e as ilhas vêm dos dados.
-- Tocar num «?» (quem pode editar) abre «Adicionar pai» ou «Adicionar mãe» de um dos filhos, com o
-  género escolhido; a pessoa nova (ou já na árvore) fica no lugar do «?».
+- Tocar num «?» escolhe-o, como a uma pessoa: as linhas do casal e dos filhos ficam a verde e, em
+  baixo, o painel compacto diz de quem falta («Mãe de Omar, Zorah e Aissa · em falta»). Para quem
+  pode editar, «Adicionar mãe ›» (como o «Ver detalhes») abre o formulário de um dos filhos, com o
+  género escolhido, e a pessoa nova (ou já na árvore) fica no lugar do «?»; com IA, «Descrever a
+  família» do pai ou da mãe conhecido (sem nenhum, do primeiro irmão). O formulário não abre logo,
+  para se ver a relação primeiro.
 - Não são pessoas: não aparecem na procura, nos Laços nem no livro.
 
 Pessoas que sabemos que existem mas de quem não se lembra o nome ficam registadas com o nome «?»

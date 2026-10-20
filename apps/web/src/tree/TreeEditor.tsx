@@ -17,14 +17,14 @@ import { api } from "../lib/api";
 import { personForAccount, QuickAddDialog, searchPersons, useGraphMutation } from "./dialogs";
 import { useTheme } from "../lib/theme";
 import { FORMATS, type Format } from "./format";
-import { layoutTree, PERSON_H, PERSON_W, type LayoutResult } from "./layout";
+import { layoutTree, PERSON_H, PERSON_W, type LayoutResult, type MissingParent } from "./layout";
 import { layoutInWorker } from "./layoutInWorker";
 import { nodeTypes, TreeActionsContext, type TreeActions } from "./nodes";
 import { PersonForm, toFormValues } from "./PersonForm";
 import { PersonPanel } from "./PersonPanel";
 import { MobileActionBar } from "./MobileActionBar";
 import { edgeTypes, type FamilyEdgeData } from "./edges";
-import { describeRelation, RelationBar, type RelationPick } from "./RelationBar";
+import { describeRelation, MissingBar, missingEdges, RelationBar, type RelationPick } from "./RelationBar";
 import { DescribeDialog } from "./DescribeDialog";
 import { KinshipDialog, type KinshipPick } from "./KinshipDialog";
 import { DatesDialog } from "./DatesDialog";
@@ -65,6 +65,9 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // relação escolhida tocando numa linha (ou no ponto do casal); exclusiva com a pessoa selecionada
   const [relPick, setRelPick] = useState<RelationPick | null>(null);
+  // pais em falta ("?") do último desenho e o escolhido (exclusivo com a pessoa e com a relação)
+  const [missing, setMissing] = useState<MissingParent[]>([]);
+  const [missingPick, setMissingPick] = useState<string | null>(null);
   const [addReq, setAddReq] = useState<{ personId: string; relation: Relation; gender?: Gender } | null>(null);
   const [animate, setAnimate] = useState(false);
   const [showNewPerson, setShowNewPerson] = useState(false);
@@ -153,6 +156,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
       layoutMs.current = performance.now() - started;
       if (cancelled) return;
       const linked = new Set(graph.unions.flatMap((u) => [u.partnerA, u.partnerB, ...u.children]));
+      setMissing(pos.missing);
       setNodes([
         // molduras dos casais na vertical (por trás dos cartões)
         ...pos.frames.map<Node>((f) => ({
@@ -176,7 +180,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           id: m.id,
           type: "missing",
           position: pos.persons.get(m.id)!,
-          data: { gender: m.gender, childId: m.childId, canAdd: canEdit },
+          data: { gender: m.gender },
           selectable: false,
           focusable: false,
         })),
@@ -272,6 +276,8 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
 
   const selected = graph.persons.find((p) => p.id === selectedId) ?? null;
   const relation = useMemo(() => relPick && describeRelation(graph, relPick), [graph, relPick]);
+  // o "?" escolhido, se ainda existir (desaparece quando se indica quem falta)
+  const picked = missing.find((m) => m.id === missingPick) ?? null;
   // linhas da pessoa selecionada (pais, cônjuges, filhos) ficam em destaque e por cima das outras
   const shownEdges = useMemo(() => {
     if (highlight) {
@@ -280,6 +286,11 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
       return edges.map((e) => ({ ...e, zIndex: on.has(e.id) ? 1 : 0, data: { ...e.data, highlight: on.has(e.id), dim: !on.has(e.id) } }));
     }
     if (relation) return edges.map((e) => (relation.edges.has(e.id) ? { ...e, zIndex: 1, data: { ...e.data, highlight: true } } : e));
+    if (picked) {
+      // "?" escolhido: o casal com o "?" e os filhos
+      const on = missingEdges(graph, picked);
+      return edges.map((e) => (on.has(e.id) ? { ...e, zIndex: 1, data: { ...e.data, highlight: true } } : e));
+    }
     if (!selectedId) return edges;
     const mine = new Set<string>();
     for (const u of graph.unions) {
@@ -294,18 +305,19 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
       }
     }
     return edges.map((e) => (mine.has(e.id) ? { ...e, zIndex: 1, data: { ...e.data, highlight: true } } : e));
-  }, [edges, selectedId, graph.unions, highlight, relation]);
+  }, [edges, selectedId, graph, highlight, relation, picked]);
 
   const shownNodes = useMemo(
     () =>
       nodes.map((n) => {
-        const m = n.type === "person" ? { ...n, selected: n.id === selectedId } : n;
+        const m =
+          n.type === "person" ? { ...n, selected: n.id === selectedId } : n.type === "missing" ? { ...n, selected: n.id === missingPick } : n;
         const off =
           highlight &&
           (n.type === "person" ? !highlight.persons.has(n.id) : n.type === "union" ? !highlight.unions.has(n.id) : n.type === "missing");
         return off ? { ...m, style: { opacity: 0.3 } } : m;
       }),
-    [nodes, selectedId, highlight],
+    [nodes, selectedId, missingPick, highlight],
   );
 
   const actions = useMemo<TreeActions>(
@@ -320,6 +332,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
 
   const select = (id: string) => {
     setRelPick(null);
+    setMissingPick(null);
     setSelectedId(id);
     focusPerson(id);
   };
@@ -338,21 +351,26 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
       return;
     }
     setRelPick(null);
+    setMissingPick(null);
     setSelectedId(id);
     setDetails(pinned && !isMobile);
     if (isMobile) focusPerson(id);
   };
-  // "?" de um pai ou mãe em falta: indicar quem é (preenche o lugar no casal dos filhos)
-  const tapMissing = (n: Node) => {
-    const { gender, childId } = n.data as { gender: Gender; childId: string };
-    if (kinPicking || !canEdit) return;
-    closeSelection();
-    setAddReq({ personId: childId, relation: "parent", gender });
+  // "?" de um pai ou mãe em falta: mostra a relação (o casal e os filhos) e o painel com o link para
+  // indicar quem é; o formulário só abre a pedido
+  const tapMissing = (id: string) => {
+    if (kinPicking) return;
+    setSelectedId(null);
+    setDetails(false);
+    setRelPick(null);
+    setMissingPick(id);
+    if (isMobile) focusPerson(id);
   };
   const tapRelation = (pick: RelationPick) => {
     if (kinPicking) return;
     setSelectedId(null);
     setDetails(false);
+    setMissingPick(null);
     setRelPick(pick);
   };
   // linha de um filho: só o último troço (até ao cartão) é dele; a descida do ponto, a faixa do casal e a
@@ -378,6 +396,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
     setSelectedId(null);
     setDetails(false);
     setRelPick(null);
+    setMissingPick(null);
   };
   // ao abrir os Laços: à esquerda quem tem a sessão iniciada e à direita a pessoa selecionada (ou a da
   // última vez); sem saber quem é, a selecionada (ou a da última vez, ou a principal) à esquerda
@@ -400,7 +419,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           nodesDraggable={false}
           nodesConnectable={false}
           onNodeClick={(_, n) =>
-            n.type === "person" ? tapNode(n.id) : n.type === "union" ? tapRelation({ unionId: n.id }) : n.type === "missing" && tapMissing(n)
+            n.type === "person" ? tapNode(n.id) : n.type === "union" ? tapRelation({ unionId: n.id }) : n.type === "missing" && tapMissing(n.id)
           }
           // ponto do casal e linhas partilhadas: o casal e os filhos; último troço até um filho: ele e os pais
           onEdgeClick={(ev, e) => tapRelation(edgePick(ev, e))}
@@ -416,7 +435,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="var(--color-dots)" />
           {!isMobile && <Controls showInteractive={false} position="bottom-left" />}
-          {!selected && !relation && (
+          {!selected && !relation && !picked && (
           <MiniMap
             className="!hidden md:!block"
             position="bottom-right"
@@ -454,9 +473,9 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           </div>
         )}
 
-        {graph.persons.length > 0 && tip && !selected && !relation && !path && !kinPicking && <AppTip tip={tip} onDismiss={dismissTip} />}
+        {graph.persons.length > 0 && tip && !selected && !relation && !picked && !path && !kinPicking && <AppTip tip={tip} onDismiss={dismissTip} />}
 
-        {graph.persons.length > 0 && canEdit && !selected && !relation && !path && !tip && !kinPicking && (
+        {graph.persons.length > 0 && canEdit && !selected && !relation && !picked && !path && !tip && !kinPicking && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-4 flex justify-center pointer-events-none">
             <div className="text-xs text-muted bg-card/90 border border-line rounded-full px-4 py-2 shadow-sm text-center">
               {isMobile ? "Toque" : "Clique"} numa pessoa para adicionar familiares
@@ -464,7 +483,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           </div>
         )}
 
-        {path && !selected && !relation && (
+        {path && !selected && !relation && !picked && (
           <div className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] inset-x-3 z-10 flex justify-center pointer-events-none">
             <div className="pointer-events-auto flex items-center gap-2 max-w-full bg-card border border-brand/40 rounded-full shadow-lg pl-4 pr-1 py-1 text-sm">
               <Waypoints size={16} className="text-brand shrink-0" />
@@ -565,6 +584,17 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           <RelationBar graph={graph} pick={relPick} canEdit={canEdit} onSelect={tapNode} onPick={setRelPick} onClose={closeSelection} />
         )}
 
+        {picked && !selected && !relation && (
+          <MissingBar
+            graph={graph}
+            missing={picked}
+            canEdit={canEdit}
+            onAdd={() => setAddReq({ personId: picked.childId, relation: "parent", gender: picked.gender })}
+            onDescribe={canEdit && graph.aiEnabled ? setDescribeFor : undefined}
+            onClose={closeSelection}
+          />
+        )}
+
         {selected && !details && (
           <MobileActionBar
             person={selected}
@@ -603,6 +633,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
               // mostra a família nova: enquadra a pessoa descrita e as novas, sem painel a tapar
               setSelectedId(null);
               setDetails(false);
+              setMissingPick(null);
               requestAnimationFrame(() => rf.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.25, maxZoom: 1, duration: 500 }));
             }}
           />
@@ -615,6 +646,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
             onClose={() => setAddReq(null)}
             onCreated={(id) => {
               focusNext.current = id;
+              setMissingPick(null);
               setSelectedId(id);
             }}
           />

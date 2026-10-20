@@ -20,7 +20,7 @@ export const TreeActionsContext = createContext<TreeActions>({
 
 export type PersonNodeType = Node<{ person: Person; isolated?: boolean }, "person">;
 export type UnionNodeType = Node<Record<string, never>, "union">;
-export type MissingNodeType = Node<{ gender: Gender; childId: string; canAdd: boolean }, "missing">;
+export type MissingNodeType = Node<{ gender: Gender }, "missing">;
 
 const genderStyle = {
   male: { ring: "bg-male-soft text-male", bar: "bg-male" },
@@ -144,24 +144,29 @@ export const UnionNode = memo(function UnionNode() {
   );
 });
 
-const missingLabel: Record<Gender, string> = { male: "Pai", female: "Mãe", unknown: "Pai ou mãe" };
+export const missingLabel: Record<Gender, string> = { male: "Pai", female: "Mãe", unknown: "Pai ou mãe" };
 
-/** Pai ou mãe em falta: um "?" no lugar de quem falta, como lembrete (tocar para indicar quem é). */
-export const MissingNode = memo(function MissingNode({ data }: NodeProps<MissingNodeType>) {
-  const g = genderStyle[data.gender];
+export function MissingAvatar({ gender, size = 48 }: { gender: Gender; size?: number }) {
   return (
-    <div className="relative" style={{ width: PERSON_W, height: PERSON_H }} title={data.canAdd ? `Indicar ${missingLabel[data.gender].toLowerCase()}` : undefined}>
+    <div className={cx("rounded-full grid place-items-center font-semibold shrink-0", genderStyle[gender].ring)} style={{ width: size, height: size, fontSize: size * 0.46 }}>
+      ?
+    </div>
+  );
+}
+
+/** Pai ou mãe em falta: um "?" no lugar de quem falta, como lembrete (tocar mostra a relação). */
+export const MissingNode = memo(function MissingNode({ data, selected }: NodeProps<MissingNodeType>) {
+  return (
+    <div className="relative" style={{ width: PERSON_W, height: PERSON_H }}>
       <Handle type="target" id="t" position={Position.Top} isConnectable={false} />
       <div
         className={cx(
-          "h-full rounded-2xl bg-card/60 border border-dashed border-muted/70 flex items-center gap-3 pl-3 pr-3 overflow-hidden relative transition-shadow",
-          data.canAdd ? "cursor-pointer hover:shadow-md" : "cursor-default",
+          "h-full rounded-2xl border border-dashed flex items-center gap-3 pl-3 pr-3 overflow-hidden relative cursor-pointer transition-shadow",
+          selected ? "bg-card border-brand shadow-[0_0_0_3px_rgba(47,107,79,0.18)] shadow-md" : "bg-card/60 border-muted/70 hover:shadow-md",
         )}
       >
-        <div className={cx("absolute left-0 top-0 bottom-0 w-1 opacity-50", g.bar)} />
-        <div className={cx("rounded-full grid place-items-center font-semibold shrink-0", g.ring)} style={{ width: 48, height: 48, fontSize: 22 }}>
-          ?
-        </div>
+        <div className={cx("absolute left-0 top-0 bottom-0 w-1 opacity-50", genderStyle[data.gender].bar)} />
+        <MissingAvatar gender={data.gender} />
         <div className="min-w-0 flex-1">
           <div className="font-semibold text-[15px] leading-tight text-ink/70">{missingLabel[data.gender]}</div>
           <div className="text-xs text-muted mt-0.5">em falta</div>

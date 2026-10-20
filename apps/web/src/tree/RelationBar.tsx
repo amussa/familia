@@ -1,7 +1,9 @@
-import { lifeSpan, nameWithNickname, type Person, type Relation, type TreeGraph } from "@familia/shared";
-import { ChevronRight, Heart, MoreHorizontal, Users, X } from "lucide-react";
+import { lifeSpan, nameWithNickname, shortName, type Person, type Relation, type TreeGraph } from "@familia/shared";
+import { ChevronRight, Heart, MoreHorizontal, Sparkles, Users, X } from "lucide-react";
 import { useState } from "react";
-import { Avatar } from "./nodes";
+import { cx } from "../components/ui";
+import type { MissingParent } from "./layout";
+import { Avatar, MissingAvatar, missingLabel } from "./nodes";
 import { RelationDialog, relationWord } from "./RelationDialog";
 
 /**
@@ -142,6 +144,93 @@ export function RelationBar({
         ))}
       </ul>
       {fix && <RelationDialog graph={graph} {...fix} onClose={() => setFix(null)} />}
+    </div>
+  );
+}
+
+/** Linhas a destacar de um "?" escolhido: as do casal (com o "?") e as dos filhos. */
+export function missingEdges(graph: TreeGraph, missing: MissingParent) {
+  const ids = new Set<string>();
+  for (const id of missing.unionIds) {
+    const u = graph.unions.find((x) => x.id === id);
+    if (!u) continue;
+    [u.partnerA, u.partnerB, missing.id].forEach((p) => p && ids.add(`${p}>${u.id}`));
+    u.children.forEach((c) => ids.add(`${u.id}>${c}`));
+  }
+  return ids;
+}
+
+/** "Omar, Zorah e Aissa" */
+const list = (ps: Person[]) => {
+  const n = ps.map((p) => p.firstName);
+  return n.length > 1 ? `${n.slice(0, -1).join(", ")} e ${n[n.length - 1]}` : (n[0] ?? "");
+};
+
+/**
+ * "?" escolhido (pai ou mãe em falta), compacto como o da pessoa: de quem falta (a relação fica em
+ * destaque na árvore), o link para indicar quem é e, com IA, "Descrever a família" (do pai ou da mãe
+ * conhecido; sem nenhum, do primeiro irmão).
+ * Telemóvel: barra fixa em baixo. Computador: cartão compacto no canto inferior direito.
+ */
+export function MissingBar({
+  graph,
+  missing,
+  canEdit,
+  onAdd,
+  onDescribe,
+  onClose,
+}: {
+  graph: TreeGraph;
+  missing: MissingParent;
+  canEdit: boolean;
+  /** abre o formulário para indicar quem é */
+  onAdd: () => void;
+  /** descrição por IA da família desta pessoa; ausente quando não está configurada */
+  onDescribe?: (personId: string) => void;
+  onClose: () => void;
+}) {
+  const byId = (id: string | null) => (id ? graph.persons.find((p) => p.id === id) : undefined);
+  const unions = missing.unionIds.map((id) => graph.unions.find((u) => u.id === id)).filter((u) => !!u);
+  const parent = unions.map((u) => byId(u.partnerA) ?? byId(u.partnerB)).find((p) => !!p);
+  const children = unions.flatMap((u) => u.children.map(byId)).filter((p): p is Person => !!p);
+  if (!children.length) return null;
+  const word = missingLabel[missing.gender];
+  const subject = parent ?? children[0];
+  return (
+    <div className="absolute inset-x-0 bottom-0 z-20 bg-card rounded-t-3xl border-t border-line shadow-[0_-8px_30px_rgba(0,0,0,0.12)] px-4 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] md:inset-x-auto md:right-4 md:bottom-4 md:w-[360px] md:rounded-3xl md:border md:pt-3 md:pb-4 md:shadow-xl">
+      <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line md:hidden" />
+      <div className="flex items-center gap-2">
+        <button
+          onClick={canEdit ? onAdd : undefined}
+          className={cx("flex-1 min-w-0 flex items-center gap-3 text-left py-1", canEdit ? "cursor-pointer" : "cursor-default")}
+        >
+          <MissingAvatar gender={missing.gender} size={44} />
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold truncate" title={`${word} de ${list(children)}`}>
+              {word} de {list(children)}
+            </span>
+            <span className="flex items-center gap-1 text-sm text-brand font-medium">
+              <span className="text-muted font-normal">em falta{canEdit && " ·"}</span>
+              {canEdit && (
+                <>
+                  Adicionar {word.toLowerCase()} <ChevronRight size={15} />
+                </>
+              )}
+            </span>
+          </span>
+        </button>
+        <button onClick={onClose} className="h-11 w-11 grid place-items-center rounded-full hover:bg-ink/5 text-muted cursor-pointer" aria-label="Fechar">
+          <X size={20} />
+        </button>
+      </div>
+      {canEdit && onDescribe && (
+        <button
+          onClick={() => onDescribe(subject.id)}
+          className="mt-3 w-full h-14 px-4 min-w-0 flex items-center justify-center gap-2 rounded-2xl bg-brand text-white text-base font-semibold shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+        >
+          <Sparkles size={20} className="shrink-0" /> <span className="truncate">Descrever a família de {shortName(subject)}</span>
+        </button>
+      )}
     </div>
   );
 }
