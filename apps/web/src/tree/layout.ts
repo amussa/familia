@@ -940,33 +940,22 @@ function layoutPart(
     });
   }
 
-  // quem ficou sozinho na linha, com muito vazio dos dois lados, encosta-se ao vizinho mais perto (o
-  // objetivo é não haver cartões isolados), desde que não ande mais de 4 cartões, fique a 3 cartões
-  // do filho mais perto e não se afaste mais de 400 px dos pais. O casal Mahomed Issá e Mariamo encosta
-  // assim à Farida Mussa (o filho mais perto fica a 600 px); os antepassados do topo e os netos
-  // sozinhos em baixo estão longe demais e ficam.
+  // pode andar d para encostar a um vizinho (ver `layoutTree()`)? Só se continuar perto da família: a 3
+  // cartões do filho mais perto e sem se afastar mais de 400 px dos pais; quem não tem nem uns nem
+  // outros neste desenho, até 4 cartões
   const CARD = PERSON_W + BLOCK_GAP;
-  for (const row of unitRows) {
-    const s = [...row].sort((a, b) => xs[a.i] - xs[b.i]);
-    s.forEach((un, k) => {
-      const gL = k > 0 ? xs[un.i] - (xs[s[k - 1].i] + s[k - 1].w) : Infinity;
-      const gR = k < s.length - 1 ? xs[s[k + 1].i] - (xs[un.i] + un.w) : Infinity;
-      if (Math.min(gL, gR) <= 300) return;
-      const d = gL <= gR ? BLOCK_GAP - gL : gR - BLOCK_GAP;
-      if (Math.abs(d) > 4 * CARD) return;
-      const ok = familyUnions
-        .filter((u) => unionSpot.get(u.id)!.un === un)
-        .every((u) => {
-          const kids = kidRows.get(u.id)!.flatMap((g) => g.kids.map(at));
-          return !kids.length || Math.min(...kids.map((c) => Math.abs(c - unionX(u) - d))) <= 3 * CARD;
-        });
-      const center = xs[un.i] + un.w / 2;
-      const parentsOk = un.blocks
-        .flatMap((bi) => blocks[bi].map((id) => parentUnion.get(id)))
-        .every((u) => !u || !unionLocalX.has(u.id) || Math.abs(unionX(u) - center - d) - Math.abs(unionX(u) - center) <= 400);
-      if (ok && parentsOk) xs[un.i] += d;
+  const canShift = (un: Unit, d: number) => {
+    const own = familyUnions.filter((u) => unionSpot.get(u.id)!.un === un);
+    const kidsOk = own.every((u) => {
+      const kids = kidRows.get(u.id)!.flatMap((g) => g.kids.map(at));
+      return !kids.length || Math.min(...kids.map((c) => Math.abs(c - unionX(u) - d))) <= 3 * CARD;
     });
-  }
+    const center = xs[un.i] + un.w / 2;
+    const ups = un.blocks.flatMap((bi) => blocks[bi].map((id) => parentUnion.get(id))).filter((u): u is Union => !!u && unionLocalX.has(u.id));
+    const parentsOk = ups.every((u) => Math.abs(unionX(u) - center - d) - Math.abs(unionX(u) - center) <= 400);
+    const family = ups.length > 0 || own.some((u) => kidRows.get(u.id)!.length > 0);
+    return kidsOk && parentsOk && (family || Math.abs(d) <= 4 * CARD);
+  };
 
   // irmãos sem pais conhecidos e sem descendência ficam onde calhou (nada os puxa): encostados ao irmão
   // que está ao lado na linha, sem ninguém pelo meio (não mexe em mais nada)
@@ -1058,6 +1047,17 @@ function layoutPart(
     render,
     personX: (id: string) => centerOf(id),
     unionPointX: (id: string) => (unionLocalX.has(id) ? unionX(unionById.get(id)!) : 0),
+    /** as unidades desta parte, para encostar quem ficou sozinho na linha (na árvore toda) */
+    units: () =>
+      unitRows.flatMap((row, k) =>
+        row.map((un) => ({
+          gen: rowGen[k],
+          x: xs[un.i],
+          w: un.w,
+          canShift: (d: number) => canShift(un, d),
+          shift: (d: number) => void (xs[un.i] += d),
+        })),
+      ),
   };
 }
 
@@ -1144,6 +1144,25 @@ export async function layoutTree(persons: Person[], unions: Union[], mode: Layou
       else right.set(g, Math.max(right.get(g) ?? -Infinity, b + dx));
     placed.push({ part: parts.get(i)!, dx, prefix: `i${placed.length}-` });
     todo.delete(i);
+  }
+
+  // ---------- ninguém sozinho na linha, se der (na árvore toda, ilhas incluídas) ----------
+  // Quem fica com mais de 300 px vazios dos dois lados, ou na ponta da linha a mais de 300 px do vizinho,
+  // encosta-se ao vizinho mais perto (de qualquer parte), se continuar perto da família (`canShift`):
+  // o casal Mahomed Issá e Mariamo encosta à Farida Mussa, a Fátima e o Muhammad ao Abdul Cadre e à
+  // Rossana (de uma ilha). Os antepassados do topo e os netos sozinhos em baixo que estão longe demais ficam.
+  const all = placed.flatMap(({ part, dx }) => part.units().map((u) => ({ ...u, x: u.x + dx })));
+  for (const g of new Set(all.map((u) => u.gen))) {
+    const row = all.filter((u) => u.gen === g).sort((a, b) => a.x - b.x);
+    row.forEach((u, k) => {
+      const gL = k ? u.x - (row[k - 1].x + row[k - 1].w) : Infinity;
+      const gR = k < row.length - 1 ? row[k + 1].x - (u.x + u.w) : Infinity;
+      if (Math.min(gL, gR) <= 300 || !Number.isFinite(Math.min(gL, gR))) return;
+      const d = gL <= gR ? BLOCK_GAP - gL : gR - BLOCK_GAP;
+      if (!u.canShift(d)) return;
+      u.shift(d);
+      u.x += d;
+    });
   }
 
   // ---------- posições verticais: cada linha tem a altura da sua unidade mais alta (em todas as partes) ----------

@@ -170,12 +170,15 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   linha, sem mexer em mais ninguém. A última passagem (de cima para baixo) ainda pode empurrar os filhos
   para o lado numa linha cheia, e só os pais podem ir ter com eles: o casal Mahomed Issá e Mariamo Hagi
   Suleman ficava 350 px ao lado dos filhos.
-- **Ninguém sozinho na linha, se der:** quem fica com mais de 300 px vazios dos dois lados encosta-se ao
-  vizinho mais perto, desde que não ande mais de 4 cartões, fique a 3 cartões do filho mais perto e não
-  se afaste mais de 400 px dos pais. O casal Mahomed Issá e Mariamo encosta à Farida Mussa (o filho mais
-  perto fica a 600 px, com a linha a seguir de lado). Os antepassados do topo e os netos sozinhos em
-  baixo estão a 1800–3400 px do vizinho: encostá-los tirava-os de cima dos filhos ou de baixo dos pais,
-  por isso ficam.
+- **Ninguém sozinho na linha, se der** (`layoutTree()`, depois de encaixar as ilhas, e `canShift()`): na
+  árvore toda, com as ilhas, quem fica com mais de 300 px vazios dos dois lados, ou na ponta da linha a
+  mais de 300 px do vizinho, encosta-se ao vizinho mais perto, de qualquer parte, se continuar perto da
+  família: o filho mais perto (dos que ficam com ele) a 3 cartões, no máximo, e sem se afastar mais de
+  400 px dos pais (quem não tem nem uns nem outros no desenho anda até 4 cartões). O casal Mahomed Issá e
+  Mariamo encosta à Farida Mussa; a Fátima e o Muhammad ao Abdul Cadre e à Rossana (de uma ilha); o
+  Ibrahim Hassam e a Katija Kará (de uma ilha, na ponta) ao Abba e à Hawla. Ficam os que estão longe
+  demais: os antepassados do topo (o Hagi Aiob e o Ibrahimo Sulemangy, a 1600–1700 px dos filhos se
+  encostassem) e os netos sozinhos em baixo (a 1800–2200 px dos pais).
 - Cada geração fica a `PERSON_H + ROW_GAP` (76 + 92 px) da seguinte.
 
 ## Pais em falta («?»)
