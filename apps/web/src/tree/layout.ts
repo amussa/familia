@@ -336,8 +336,9 @@ function familyOrder(blocks: string[][], unions: Union[], blockGen: (b: string[]
  *   nenhuma família é partida; na outra fica na ponta, encostado);
  * - as famílias são ordenadas pela posição dos pais; quem não tem pais na árvore, pela posição
  *   dos filhos — em várias passagens, para cada geração acertar com as vizinhas.
+ * Devolve também quem ficou com a família do cônjuge (`away`): não está junto dos irmãos.
  */
-function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union[], detached: Set<string>): number[][][] {
+function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union[], detached: Set<string>) {
   const chainsByRow = new Map<number[], number[][]>();
   const parentUnion = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
@@ -366,6 +367,7 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
   for (const u of unions)
     if (u.partnerA && u.partnerB) for (const p of [u.partnerA, u.partnerB]) marriages.set(p, (marriages.get(p) ?? 0) + 1);
   const home = new Map<number, Union | undefined>();
+  const away = new Set<string>();
   for (const [, row] of rows)
     for (const bi of row) {
       const gs = groupsOf(bi);
@@ -378,6 +380,10 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
         return Math.min(i, ms.length - 1 - i) * 1000 + ms.length * 10 + hub;
       };
       home.set(bi, gs.sort((a, b) => interior(b) - interior(a))[0]);
+      for (const id of blocks[bi]) {
+        const u = parentUnion.get(id);
+        if (u && u !== home.get(bi) && gs.includes(u)) away.add(id);
+      }
     }
   const childPos = (bi: number) => {
     const xs = unions
@@ -478,7 +484,7 @@ function orderRows(rows: [number, number[]][], blocks: string[][], unions: Union
       else if (l === undefined && r === -Infinity) b.reverse();
       else if (r === undefined && l === Infinity) b.reverse();
     });
-  return rows.map(([, row]) => chainsByRow.get(row) ?? row.map((bi) => [bi]));
+  return { chains: rows.map(([, row]) => chainsByRow.get(row) ?? row.map((bi) => [bi])), away };
 }
 
 /** Espaço mínimo entre blocos vizinhos na mesma linha. */
@@ -535,7 +541,7 @@ function layoutPart(
   const rows = familyOrder(blocks, unions, blockGen);
   // quem está mais perto da raiz pesa mais quando nem todos os filhos cabem por baixo dos pais
   const weight = (id: string) => kinshipWeight(kin.get(id));
-  const chains = orderRows(rows, blocks, unions, detached); // filhos por baixo dos pais, casais e irmãos juntos
+  const { chains, away } = orderRows(rows, blocks, unions, detached); // filhos por baixo dos pais, casais e irmãos juntos
   const parentUnion = new Map<string, Union>();
   for (const u of unions) for (const c of u.children) parentUnion.set(c, u);
 
@@ -658,14 +664,16 @@ function layoutPart(
   };
   // filhos casados com alguém de outra geração ficam noutra linha: cada linha de filhos conta à parte
   // (o "meio" entre filhos de linhas diferentes não diz se estão perto dos pais);
-  // quem ficou com o cônjuge não conta nem é puxado pelos pais (senão o casal fica a meio caminho)
+  // quem ficou com o cônjuge não conta nem é puxado pelos pais (senão o casal fica a meio caminho);
+  // o mesmo para quem ficou na família do cônjuge, longe dos irmãos: contá-lo no "meio" do grupo
+  // deixava um irmão sozinho do lado oposto, longe dos pais, com o meio dos dois certo por baixo deles
   const unitRowIndex = new Map<Unit, number>();
   unitRows.forEach((row, k) => row.forEach((un) => unitRowIndex.set(un, k)));
   const kidRows = new Map<string, { row: number; kids: Spot[] }[]>();
   for (const u of familyUnions) {
     const byRow = new Map<number, Spot[]>();
     for (const c of u.children) {
-      if (!where.has(c) || detached.has(c)) continue;
+      if (!where.has(c) || detached.has(c) || away.has(c)) continue;
       const s = spotOf.get(c)!;
       const k = unitRowIndex.get(s.un)!;
       byRow.set(k, [...(byRow.get(k) ?? []), s]);

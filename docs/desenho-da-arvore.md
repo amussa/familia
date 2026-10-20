@@ -88,8 +88,7 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
     caminho igualmente longo, por isso não conta. A família Issá (Mahomed Issá, Ibrahimo Mahomed,
     Sheila, Imtiaz) fica à parte e não ocupa lugar entre outras famílias.
   - Contra-exemplo: a Jamila Valy não cede. Os pais dela estão a 4 passos e os do Abdul Gani a 1,
-    porque a família dela tem um caminho mais curto, pelo casamento do avô Hafez com a Zuleika. A
-    Culssum continua ao lado dela.
+    porque a família dela tem um caminho mais curto, pelo casamento do avô Hafez com a Zuleika.
 - **Ilhas** (`islandsOf()`, `layoutTree()`): a família de quem cedeu fica fora da árvore principal,
   com os pais, os irmãos e os descendentes deles. É desenhada à parte, com os pais por cima dos
   filhos, e encaixada inteira no espaço livre ao lado da árvore, sem tapar nada em nenhuma linha.
@@ -109,6 +108,12 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
   longe dos pais deles.
 - Consequência inevitável: se o casal não estiver na ponta, a família do outro cônjuge não pode
   ficar encostada a ele sem partir a primeira.
+- **Quem ficou na família do cônjuge** (`away`, em `orderRows()`) não conta para o «meio» do seu
+  grupo de irmãos, não é puxado pelos pais e não puxa os pais: os irmãos que ficaram ficam por baixo
+  dos pais, e a linha até quem foi para a família do cônjuge fica mais longa. Antes, o «meio» de dois
+  irmãos afastados podia ficar certo por baixo dos pais sem nenhum deles lá estar. Exemplo: a Jamila
+  Valy está a meio dos irmãos do Abdul Gani, e a irmã Culssum ia parar à ponta oposta da linha, a mais
+  de 3000 px dos pais, «em espelho» da Jamila; agora fica por baixo do Valy e da Fátima.
 
 ## 5. Ordem das famílias em cada linha
 
@@ -183,8 +188,7 @@ Um casal em que cada cônjuge tem os pais na árvore pertence a dois grupos de i
 - Em famílias com muitos casamentos entre ramos, alguns grupos de filhos ficam desviados dos pais
   ou as linhas cruzam-se (prioridade 4 a ceder às regras 2 e 3).
 - Quando um casal está na ponta de uma família, a família do outro cônjuge cola-se desse lado
-  mesmo que isso a ponha do lado oposto ao da ordem do texto (por exemplo, a Culssum fica à
-  esquerda da Jamila porque o Abdul Gani é o primeiro dos irmãos dele).
+  mesmo que isso a ponha do lado oposto ao da ordem do texto.
 - Mudar uma prioridade (por exemplo, aceitar irmãos fora da ordem do texto em troca de filhos mais
   alinhados) é uma decisão de produto. Antes de mudar, convém medir numa árvore real.
 
