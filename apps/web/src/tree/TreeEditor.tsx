@@ -91,6 +91,9 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
   // o aviso só aparece quando o último desenho demorou (ou, da primeira vez, numa árvore grande)
   const [busy, setBusy] = useState(false);
   const layoutMs = useRef<number | null>(null);
+  // enquanto o mapa se mexe, o browser desloca a imagem já desenhada em vez de redesenhar os cartões
+  // (só durante o movimento: com isto sempre ligado o texto ficava desfocado depois de um zoom)
+  const flowWrap = useRef<HTMLDivElement>(null);
   // Laços: as duas pessoas escolhidas (ficam para a próxima vez) e o caminho mostrado na árvore
   const [kin, setKin] = useState<KinshipPick>({ a: null, b: null, blood: false });
   const [kinShown, setKinShown] = useState(false);
@@ -417,7 +420,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
 
   return (
     <TreeActionsContext.Provider value={actions}>
-      <div className="relative h-full">
+      <div ref={flowWrap} className="relative h-full">
         <ReactFlow
           colorMode={theme}
           className={cx(animate && "tree-animate", (kinPicking || addPicking) && "tree-picking")}
@@ -427,6 +430,11 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           edgeTypes={edgeTypes}
           nodesDraggable={false}
           nodesConnectable={false}
+          // árvores grandes (centenas de pessoas): só os cartões e linhas à vista ficam na página,
+          // para o arrasto com o dedo não ter de redesenhar a árvore toda no telemóvel
+          onlyRenderVisibleElements
+          onMoveStart={() => flowWrap.current?.classList.add("tree-moving")}
+          onMoveEnd={() => flowWrap.current?.classList.remove("tree-moving")}
           onNodeClick={(_, n) =>
             n.type === "person" ? tapNode(n.id) : n.type === "union" ? tapRelation({ unionId: n.id }) : n.type === "missing" && tapMissing(n.id)
           }
@@ -442,11 +450,12 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           proOptions={{ hideAttribution: true }}
           deleteKeyCode={null}
         >
-          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="var(--color-dots)" />
+          {/* no telemóvel fundo liso: os pontos são redesenhados a cada movimento do dedo */}
+          {!isMobile && <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="var(--color-dots)" />}
           {!isMobile && <Controls showInteractive={false} position="bottom-left" />}
-          {!selected && !relation && !picked && (
+          {/* no telemóvel não existe (escondido só com CSS continuava a ser recalculado a cada movimento) */}
+          {!isMobile && !selected && !relation && !picked && (
           <MiniMap
-            className="!hidden md:!block"
             position="bottom-right"
             pannable
             zoomable

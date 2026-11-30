@@ -71,6 +71,14 @@ body {
 .tree-animate .react-flow__node {
   transition: transform 350ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* sem o fundo de pontos (telemóvel), o mapa fica da cor do papel */
+.react-flow {
+  --xy-background-color: var(--color-paper);
+}
+/* a arrastar ou a fazer zoom: o mapa desloca-se sem ser redesenhado (ver flowWrap em TreeEditor) */
+.tree-moving .react-flow__viewport {
+  will-change: transform;
+}
 .react-flow__edge-path {
   stroke: var(--color-edge);
   stroke-width: 1.6;
