@@ -23,7 +23,7 @@ import { nodeTypes, TreeActionsContext, type TreeActions } from "./nodes";
 import { PersonForm, toFormValues } from "./PersonForm";
 import { PersonPanel } from "./PersonPanel";
 import { MobileActionBar } from "./MobileActionBar";
-import { edgeTypes, type FamilyEdgeData } from "./edges";
+import { anchor, edgePath, pathBounds, type FamilyEdgeData, type Line } from "./edges";
 import { describeRelation, MissingBar, missingEdges, RelationBar, type RelationPick } from "./RelationBar";
 import { DescribeDialog } from "./DescribeDialog";
 import { KinshipDialog, type KinshipPick } from "./KinshipDialog";
@@ -313,6 +313,61 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
     return edges.map((e) => (mine.has(e.id) ? { ...e, zIndex: 1, data: { ...e.data, highlight: true } } : e));
   }, [edges, selectedId, graph, highlight, relation, picked]);
 
+  // caminho de cada linha (só muda quando a árvore se reorganiza)
+  const linePaths = useMemo(() => {
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const out = new Map<string, { d: string; b: ReturnType<typeof pathBounds> }>();
+    for (const e of edges) {
+      const s = byId.get(e.source);
+      const t = byId.get(e.target);
+      if (!s || !t) continue;
+      const d = edgePath(e.type, anchor(s, "bottom"), anchor(t, "top"), e.data as FamilyEdgeData | undefined);
+      out.set(e.id, { d, b: pathBounds(d) });
+    }
+    return out;
+  }, [nodes, edges]);
+  // as linhas todas num só desenho (ver LinesNode): as normais por trás dos cartões, as destacadas por cima
+  const lineNodes = useMemo(() => {
+    const groups: { id: string; zIndex: number; lines: Line[] }[] = [
+      { id: "__lines", zIndex: -1, lines: [] },
+      { id: "__lines-hi", zIndex: 1, lines: [] },
+    ];
+    for (const e of shownEdges) {
+      const p = linePaths.get(e.id);
+      if (!p) continue;
+      const data = e.data as FamilyEdgeData | undefined;
+      groups[data?.highlight ? 1 : 0].lines.push({ id: e.id, d: p.d, highlight: data?.highlight, dim: data?.dim });
+    }
+    // margem à volta das linhas: metade da faixa do toque, e um pouco mais
+    const pad = 14;
+    return groups
+      .filter((g) => g.lines.length)
+      .map<Node>((g) => {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const l of g.lines) {
+          const { b } = linePaths.get(l.id)!;
+          minX = Math.min(minX, b.minX);
+          minY = Math.min(minY, b.minY);
+          maxX = Math.max(maxX, b.maxX);
+          maxY = Math.max(maxY, b.maxY);
+        }
+        minX -= pad;
+        minY -= pad;
+        return {
+          id: g.id,
+          type: "lines",
+          position: { x: minX, y: minY },
+          data: { lines: g.lines, ox: minX, oy: minY, w: maxX + pad - minX, h: maxY + pad - minY },
+          zIndex: g.zIndex,
+          selectable: false,
+          focusable: false,
+          draggable: false,
+          // só as linhas apanham toques; o resto do nó (do tamanho da árvore) deixa-os passar para o mapa
+          style: { pointerEvents: "none" },
+        };
+      });
+  }, [shownEdges, linePaths]);
+
   const shownNodes = useMemo(
     () =>
       nodes.map((n) => {
@@ -322,8 +377,8 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           highlight &&
           (n.type === "person" ? !highlight.persons.has(n.id) : n.type === "union" ? !highlight.unions.has(n.id) : n.type === "missing");
         return off ? { ...m, style: { opacity: 0.3 } } : m;
-      }),
-    [nodes, selectedId, missingPick, highlight],
+      }).concat(lineNodes),
+    [nodes, selectedId, missingPick, highlight, lineNodes],
   );
 
   const actions = useMemo<TreeActions>(
@@ -425,21 +480,25 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
           colorMode={theme}
           className={cx(animate && "tree-animate", (kinPicking || addPicking) && "tree-picking")}
           nodes={shownNodes}
-          edges={shownEdges}
           nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
           nodesDraggable={false}
           nodesConnectable={false}
-          // árvores grandes (centenas de pessoas): só os cartões e linhas à vista ficam na página,
-          // para o arrasto com o dedo não ter de redesenhar a árvore toda no telemóvel
+          // árvores grandes (centenas de pessoas): só os cartões à vista ficam na página, para o arrasto com o
+          // dedo não ter de redesenhar a árvore toda no telemóvel; as linhas são um só desenho (ver LinesNode)
           onlyRenderVisibleElements
           onMoveStart={() => flowWrap.current?.classList.add("tree-moving")}
           onMoveEnd={() => flowWrap.current?.classList.remove("tree-moving")}
-          onNodeClick={(_, n) =>
-            n.type === "person" ? tapNode(n.id) : n.type === "union" ? tapRelation({ unionId: n.id }) : n.type === "missing" && tapMissing(n.id)
-          }
-          // ponto do casal e linhas partilhadas: o casal e os filhos; último troço até um filho: ele e os pais
-          onEdgeClick={(ev, e) => tapRelation(edgePick(ev, e))}
+          onNodeClick={(ev, n) => {
+            if (n.type === "lines") {
+              // toque numa linha (o nó das linhas só apanha toques nas linhas)
+              const id = (ev.target as Element).closest("[data-edge-id]")?.getAttribute("data-edge-id");
+              const e = id ? edges.find((x) => x.id === id) : undefined;
+              // ponto do casal e linhas partilhadas: o casal e os filhos; último troço até um filho: ele e os pais
+              if (e) tapRelation(edgePick(ev, e));
+            } else if (n.type === "person") tapNode(n.id);
+            else if (n.type === "union") tapRelation({ unionId: n.id });
+            else if (n.type === "missing") tapMissing(n.id);
+          }}
           onPaneClick={() => !kinPicking && !addPicking && closeSelection()}
           zoomOnDoubleClick={false}
           // no computador o scroll (dois dedos no trackpad, roda do rato, Shift+roda) desloca o mapa;
@@ -460,6 +519,7 @@ function Editor({ graph, format, kinshipOpen, onKinship, datesOpen, onDates }: E
             pannable
             zoomable
             nodeColor={(n) => (n.type === "union" ? "transparent" : "var(--color-edge)")}
+            nodeClassName={(n) => (n.type === "lines" ? "hidden" : "")}
             maskColor="color-mix(in srgb, var(--color-paper) 70%, transparent)"
           />
           )}

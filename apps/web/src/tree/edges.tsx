@@ -1,4 +1,4 @@
-import { BaseEdge, type Edge, type EdgeProps } from "@xyflow/react";
+import type { Node, NodeProps } from "@xyflow/react";
 import { memo } from "react";
 import { PERSON_H, PERSON_W, UNION_SIZE } from "./layout";
 
@@ -12,7 +12,8 @@ export type FamilyEdgeData = {
   /** filho em coluna: x da linha vertical por onde a ligação desce até entrar pela esquerda */
   stackX?: number;
 };
-type FamilyEdge = Edge<FamilyEdgeData>;
+
+type Point = { x: number; y: number };
 
 const R = 8;
 /** largura invisível onde a linha apanha o toque (escolher a relação) */
@@ -37,59 +38,90 @@ function rounded(points: [number, number][]) {
   return `${d} L ${last[0]} ${last[1]}`;
 }
 
-const style = (data?: FamilyEdgeData) =>
-  data?.highlight ? { stroke: "var(--color-brand)", strokeWidth: 2.6 } : data?.dim ? { opacity: 0.25 } : undefined;
+/**
+ * Onde uma linha toca num cartão ou no ponto do casal: o meio do lado de cima ou de baixo, 3 px fora do
+ * cartão e 2 px fora do ponto (os sítios onde o React Flow as ligava, pelos pontos de ligação dos nós).
+ */
+export function anchor(node: { type?: string; position: Point }, side: "top" | "bottom"): Point {
+  const { x, y } = node.position;
+  if (node.type === "union") return { x: x + UNION_SIZE / 2, y: side === "top" ? y - 2 : y + UNION_SIZE + 2 };
+  return { x: x + PERSON_W / 2, y: side === "top" ? y - 3 : y + PERSON_H + 3 };
+}
 
-/** Cônjuge → ponto da união: desce a direito e segue na horizontal até ao ponto. */
-export const PartnerEdge = memo(function PartnerEdge({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<FamilyEdge>) {
-  const y = targetY + UNION_SIZE / 2;
-  return <BaseEdge id={id} interactionWidth={HIT} path={rounded([[sourceX, sourceY], [sourceX, y], [targetX, y]])} style={style(data)} />;
-});
-
-/** Ponto da união → filho: desce até à faixa do casal, segue na horizontal e desce até ao filho. */
-export const ChildEdge = memo(function ChildEdge({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<FamilyEdge>) {
-  const bus = data?.busY ?? targetY - 16;
+/**
+ * Caminho de uma linha da árvore, do ponto de baixo da origem (`s`) ao ponto de cima do destino (`t`):
+ * - "partner": cônjuge → ponto da união: desce a direito e segue na horizontal até ao ponto;
+ * - "partnerSide": cônjuge → ponto do casamento do lado direito (pessoa com vários cônjuges, formato
+ *   vertical): sai do meio do lado direito do cartão e forma um colchete com o outro cônjuge até ao ponto;
+ * - "child": ponto da união → filho: desce até à faixa do casal, segue na horizontal e desce até ao filho.
+ */
+export function edgePath(type: string | undefined, s: Point, t: Point, data?: FamilyEdgeData) {
+  if (type === "partner") {
+    const y = t.y + UNION_SIZE / 2;
+    return rounded([[s.x, s.y], [s.x, y], [t.x, y]]);
+  }
+  if (type === "partnerSide") {
+    const right = s.x + PERSON_W / 2;
+    const mid = s.y - PERSON_H / 2;
+    return rounded([[right, mid], [t.x, mid], [t.x, t.y + UNION_SIZE / 2]]);
+  }
+  const bus = data?.busY ?? t.y - 16;
   if (data?.stackX !== undefined) {
     // em coluna: desce pela linha vertical e entra no cartão pela esquerda
-    const midY = targetY + PERSON_H / 2;
-    const left = targetX - PERSON_W / 2;
-    return (
-      <BaseEdge
-        id={id}
-        interactionWidth={HIT}
-        path={rounded([[sourceX, sourceY], [sourceX, bus], [data.stackX, bus], [data.stackX, midY], [left, midY]])}
-        style={style(data)}
-      />
-    );
+    const midY = t.y + PERSON_H / 2;
+    const left = t.x - PERSON_W / 2;
+    return rounded([[s.x, s.y], [s.x, bus], [data.stackX, bus], [data.stackX, midY], [left, midY]]);
   }
   // filho quase por baixo do ponto: verticais a direito com um pequeno S na faixa do casal
   // (uma curva única de ponta a ponta fica uma diagonal comprida quando as gerações estão afastadas)
-  if (Math.abs(targetX - sourceX) < 2 * R) {
-    const h = Math.min(R, (bus - sourceY) / 2, (targetY - bus) / 2);
-    const path =
-      `M ${sourceX} ${sourceY} L ${sourceX} ${bus - h}` +
-      ` C ${sourceX} ${bus}, ${targetX} ${bus}, ${targetX} ${bus + h} L ${targetX} ${targetY}`;
-    return <BaseEdge id={id} interactionWidth={HIT} path={path} style={style(data)} />;
+  if (Math.abs(t.x - s.x) < 2 * R) {
+    const h = Math.min(R, (bus - s.y) / 2, (t.y - bus) / 2);
+    return `M ${s.x} ${s.y} L ${s.x} ${bus - h}` + ` C ${s.x} ${bus}, ${t.x} ${bus}, ${t.x} ${bus + h} L ${t.x} ${t.y}`;
   }
-  return (
-    <BaseEdge
-      id={id}
-      interactionWidth={HIT}
-      path={rounded([[sourceX, sourceY], [sourceX, bus], [targetX, bus], [targetX, targetY]])}
-      style={style(data)}
-    />
-  );
-});
+  return rounded([[s.x, s.y], [s.x, bus], [t.x, bus], [t.x, t.y]]);
+}
+
+/** Retângulo que contém o caminho (todos os números de um caminho são pares x y). */
+export function pathBounds(d: string) {
+  const n = d.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g)!.map(Number);
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (let i = 0; i + 1 < n.length; i += 2) {
+    minX = Math.min(minX, n[i]);
+    maxX = Math.max(maxX, n[i]);
+    minY = Math.min(minY, n[i + 1]);
+    maxY = Math.max(maxY, n[i + 1]);
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+export interface Line {
+  id: string;
+  d: string;
+  highlight?: boolean;
+  dim?: boolean;
+}
+export type LinesNodeType = Node<{ lines: Line[]; ox: number; oy: number; w: number; h: number }, "lines">;
+
+const highlightStyle = { stroke: "var(--color-brand)", strokeWidth: 2.6 };
+const dimStyle = { opacity: 0.25 };
 
 /**
- * Cônjuge → ponto do casamento do lado direito (pessoa com vários cônjuges, formato vertical):
- * sai do meio do lado direito do cartão e forma um colchete com o outro cônjuge até ao ponto.
+ * As linhas da árvore todas num só desenho (um <svg> num nó do tamanho da árvore), em vez de uma ligação
+ * do React Flow por linha: no iPhone, centenas de <svg> separados a entrar e a sair da página a cada
+ * movimento do dedo tornavam o arrasto lento. Cada linha mantém as classes das ligações do React Flow
+ * (cor, hover, faixa invisível do toque); o toque numa linha chega ao TreeEditor pelo clique neste nó.
  */
-export const PartnerSideEdge = memo(function PartnerSideEdge({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<FamilyEdge>) {
-  const right = sourceX + PERSON_W / 2;
-  const mid = sourceY - PERSON_H / 2;
-  const dotY = targetY + UNION_SIZE / 2;
-  return <BaseEdge id={id} interactionWidth={HIT} path={rounded([[right, mid], [targetX, mid], [targetX, dotY]])} style={style(data)} />;
+export const LinesNode = memo(function LinesNode({ data }: NodeProps<LinesNodeType>) {
+  return (
+    <svg width={data.w} height={data.h} style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
+      <g transform={`translate(${-data.ox} ${-data.oy})`}>
+        {data.lines.map((l) => (
+          <g key={l.id} className="react-flow__edge" data-edge-id={l.id}>
+            <path d={l.d} fill="none" className="react-flow__edge-path" style={l.highlight ? highlightStyle : l.dim ? dimStyle : undefined} />
+            <path d={l.d} fill="none" strokeOpacity={0} strokeWidth={HIT} className="react-flow__edge-interaction" />
+          </g>
+        ))}
+      </g>
+    </svg>
+  );
 });
-
-export const edgeTypes = { partner: PartnerEdge, partnerSide: PartnerSideEdge, child: ChildEdge };

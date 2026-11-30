@@ -5,6 +5,7 @@ import { createContext, memo, useContext, useLayoutEffect, useRef, useState } fr
 import { cx } from "../components/ui";
 import { photoUrl } from "../lib/api";
 import { PERSON_H, PERSON_W, UNION_SIZE } from "./layout";
+import { LinesNode } from "./edges";
 
 export interface TreeActions {
   /** botões + à volta do cartão (desktop); no telemóvel há a barra de ações */
@@ -224,4 +225,4 @@ export const FrameNode = memo(function FrameNode({ data }: NodeProps<Node<{ w: n
   return <div className="rounded-[22px] border-2 border-brand/25 bg-brand-soft/40" style={{ width: data.w, height: data.h }} />;
 });
 
-export const nodeTypes = { person: PersonNode, union: UnionNode, frame: FrameNode, missing: MissingNode };
+export const nodeTypes = { person: PersonNode, union: UnionNode, frame: FrameNode, missing: MissingNode, lines: LinesNode };
