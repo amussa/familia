@@ -7,13 +7,16 @@ import { FACT_LABELS, fullName, type Person, type PersonFact, type TreeGraph } f
 import { eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { aiEnabled, getClient, MODEL } from "../ai";
+import { aiEnabled, getClient } from "../ai";
 import { db } from "../db";
 import { bookTexts } from "../db/schema";
 import { EVENT_KINDS, type PersonText, type StoryEvent } from "./model";
 
+/** Escrever texto corrido não precisa do Opus, que fica para interpretar as descrições (ai.ts). */
+const MODEL = "claude-sonnet-5-5";
+
 /** Mudar quando o pedido à IA mudar: os textos guardados são todos escritos de novo. */
-const VERSION = "1";
+const VERSION = "2";
 
 const Output = z.object({
   story: z.string().describe("O texto do livro sobre a pessoa"),
@@ -31,16 +34,21 @@ const Output = z.object({
   ),
 });
 
-const SYSTEM = `Escreves o texto de cada pessoa num livro impresso com a história de uma família de Moçambique. Por cima do teu texto, o livro já mostra as datas e locais de nascimento e falecimento, os pais, os cônjuges e os filhos. O teu texto conta a vida da pessoa a partir das notas e factos que a família registou.
+const SYSTEM = `Escreves o texto de cada pessoa num livro impresso com a história de uma família de Moçambique, para ser lido pela família — avós, netos, primos. Logo antes do teu texto, o livro já tem um parágrafo com os pais, a data e o local de nascimento e de falecimento, com quem casou e os filhos. O teu texto conta a vida da pessoa a partir das notas e factos que a família registou.
 
 ## story
-- Usa todas as informações das notas e dos factos, sem deixar nenhuma de fora — e nada mais. Nunca inventes datas, locais, motivos, sentimentos, qualidades, nem contexto histórico.
-- Não repitas as datas e locais de nascimento e falecimento, nem enumeres pais, cônjuges e filhos: já estão no livro. Refere familiares quando as notas falam deles (casamentos, divórcios, gémeos, "primeira esposa de…").
+O objetivo é um texto agradável de ler, como um familiar a contar a vida de alguém — não uma ficha nem uma lista de factos.
+- Liga as informações numa narrativa: segue a ordem da vida (infância, estudos, trabalho, casamento, mudanças de terra, últimos anos) quando dá para perceber, junta na mesma frase o que anda junto ("Depois de estudar na Beira, foi trabalhar para os Caminhos de Ferro, onde ficou até 1985.") e usa ligações naturais ("mais tarde", "anos depois", "foi aí que", "nessa altura").
+- Informações soltas (línguas, religião, gostos, curiosidades) entram no ponto da história onde fazem sentido, ou juntam-se numa frase que flua ("Católica, falava português e chuabo, e era ela quem organizava as festas da família."). Nunca as deixes no fim em frases curtas seguidas.
+- Varia o início das frases: não comeces todas pelo nome nem por "Ele"/"Ela". Uma frase por facto, umas atrás das outras, é exatamente o que não queremos.
+- Palavras do dia a dia, como se fala em família: "casou com", "a mulher", "o marido", "o casal", "os filhos", "trabalhou como", "viveu em", "estudou em". Nunca "cônjuge", "progenitor", "união", "naturalidade", "residência", "ocupação", nem os nomes das categorias dos factos ("Profissão:", "Religião:").
+- Usa todas as informações das notas e dos factos, sem deixar nenhuma de fora — e nada mais. As ligações entre frases podem ser tuas; os factos não. Nunca inventes datas, locais, motivos, sentimentos, qualidades, nem contexto histórico, e não estendas a outras pessoas o que as notas dizem só desta (se ele se mudou, não escrevas "mudaram-se").
+- Não repitas as datas e locais de nascimento e falecimento, nem enumeres pais, marido/mulher e filhos: já estão no parágrafo de cima. Refere familiares quando as notas falam deles (casamentos, divórcios, gémeos, "primeira mulher de…").
 - Quando a família indica a fonte ("segundo Roque Abdula") ou há versões diferentes, mantém isso com naturalidade: "casou com Ivo Mahel em 2002 (há também registo de 2001)". Correcções de registo ("antes estava registado 2001") são versões diferentes, não acontecimentos.
 - "Nome escrito também como X" → "O nome aparece também escrito como X." "Nome completo: X" → refere o nome completo.
-- Texto corrido na terceira pessoa, em português de Moçambique (norma europeia), tom sóbrio e caloroso. Sem elogios que não estejam nas notas. Concorda o género com a pessoa.
+- Terceira pessoa, em português de Moçambique (norma europeia), tom caloroso e simples. Sem elogios que não estejam nas notas. Concorda o género com a pessoa.
 - Pretérito para o que aconteceu; presente só quando as notas o usam ("vive em Portugal").
-- Tamanho proporcional ao que há para contar: uma ou duas frases quando há pouco; nunca enchas. Vários parágrafos (separados por uma linha em branco) só quando há muito.
+- Tamanho proporcional ao que há para contar: com uma ou duas informações, uma ou duas frases bem escritas chegam; não enchas com frases vazias. Um só parágrafo, salvo quando há muito para contar: aí vários (separados por uma linha em branco), cada um sobre uma fase ou um tema da vida.
 - Nunca escrevas "pouco se sabe", "não há registo" nem comentes o que falta. Sem títulos, listas, markdown, nem aspas à volta do texto.
 
 ## events
@@ -60,7 +68,7 @@ function describe(p: Person, graph: Pick<TreeGraph, "persons" | "unions">, facts
   const own = graph.unions.filter((u) => u.partnerA === p.id || u.partnerB === p.id);
   const groups: [string, (string | null)[]][] = [
     ["Pais", parentU ? [parentU.partnerA, parentU.partnerB] : []],
-    ["Cônjuges", own.map((u) => (u.partnerA === p.id ? u.partnerB : u.partnerA))],
+    ["Casou com", own.map((u) => (u.partnerA === p.id ? u.partnerB : u.partnerA))],
     ["Filhos", own.flatMap((u) => u.children)],
     ["Irmãos", parentU ? parentU.children.filter((c) => c !== p.id) : []],
   ];

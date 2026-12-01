@@ -41,7 +41,8 @@ interface Entry {
   sentences: string[];
   parentsWord: string;
   parents: Ref[];
-  unions: { partner: Ref | null; childrenWord: string; children: Ref[]; childrenGroup: string | null }[];
+  /** "Casou com" / "Casou também com"; childrenWord: "com quem teve dois filhos:" / "Teve uma filha:" */
+  unions: { partnerWord: string; partner: Ref | null; childrenWord: string; children: Ref[]; childrenGroup: string | null }[];
   story: string[];
   facts: { label: string; items: string[] }[];
   notes: string[];
@@ -102,9 +103,14 @@ export function longDate(stored: string) {
 /** "nasceu a 12 de março de 1938" / "nasceu em março de 1938" / "nasceu em 1938" */
 const onDate = (stored: string) => (stored.split("-").length === 3 ? `a ${longDate(stored)}` : `em ${longDate(stored)}`);
 
-function lifeSentence(verb: string, date: string | null, place: string | null) {
-  if (!date && !place) return null;
-  return `${verb} ${[date && onDate(date), place && `em ${place}`].filter(Boolean).join(", ")}.`;
+/** "Nasceu a 12 de março de 1938, em Inhambane, e faleceu em 2001." — nascimento e falecimento numa frase só. */
+function lifeSentence(p: Person) {
+  const part = (verb: string, date: string | null, place: string | null) =>
+    date || place ? `${verb} ${[date && onDate(date), place && inPlace(place)].filter(Boolean).join(", ")}` : null;
+  const born = part("nasceu", p.birthDate, p.birthPlace);
+  const died = part("faleceu", p.deathDate, p.deathPlace);
+  const s = born && died ? `${born}${born.includes(",") ? "," : ""} e ${died}` : born ?? died;
+  return s ? `${s[0].toUpperCase()}${s.slice(1)}.` : null;
 }
 
 const sortKey = (y: number, m?: number | null, d?: number | null) => y * 10000 + (m ?? 0) * 100 + (d ?? 0);
@@ -125,6 +131,14 @@ const placeKey = (s: string) =>
     .replace(/^(na|no|em|nas|nos)\s+/, "")
     .replace(/[.\s]+$/g, "")
     .trim();
+
+/** Lugares que pedem artigo ("na Beira", "na Índia"); os outros ficam com "em" ("em Maputo", "em Portugal"). */
+const WITH_ARTICLE = new Set(
+  ["Beira", "Matola", "Zambézia", "Namaacha", "Manhiça", "Macia", "Ilha de Moçambique", "Índia", "África do Sul", "Tanzânia", "Zâmbia",
+    "Suazilândia", "Rodésia", "Alemanha", "França", "Inglaterra", "Itália", "Suíça", "Holanda", "Bélgica", "Suécia", "Arábia Saudita"].map(placeKey),
+);
+/** "em Maputo", "na Beira"; quem já escreveu "na …"/"no …" fica como escreveu. */
+const inPlace = (place: string) => (/^(na|no|nas|nos|em)\s/i.test(place) ? place : WITH_ARTICLE.has(placeKey(place)) ? `na ${place}` : `em ${place}`);
 
 const collator = new Intl.Collator("pt", { sensitivity: "base" });
 
@@ -220,9 +234,7 @@ export function buildBookData(opts: {
       name: nameWithNickname(p),
       lifespan: lifespan(p),
       photo: photos.get(p.id) ?? null,
-      sentences: [lifeSentence("Nasceu", p.birthDate, p.birthPlace), lifeSentence("Faleceu", p.deathDate, p.deathPlace)].filter(
-        (s): s is string => !!s,
-      ),
+      sentences: [lifeSentence(p)].filter((s): s is string => !!s),
       parentsWord: word,
       parents: parentsOf(p.id).map(ref),
       // filhos ligados só a esta pessoa (sem o outro progenitor) ficam numa linha só, mesmo vindos de várias ligações
@@ -232,12 +244,13 @@ export function buildBookData(opts: {
           const single = unionsOf(p.id).filter((u) => !partnerIn(u, p.id));
           return single.length > 1 ? [{ ...single[0], id: "", children: single.flatMap((u) => u.children) }] : single;
         })(),
-      ].map((u) => {
+      ].map((u, i) => {
         const other = partnerIn(u, p.id);
         const kids = u.children.map((c) => byId.get(c)!);
         return {
+          partnerWord: i === 0 ? "Casou com" : "Casou também com",
           partner: other ? ref(other) : null,
-          childrenWord: childWord(kids),
+          childrenWord: other ? `com quem teve ${kidsCount(kids)}:` : `Teve ${kidsCount(kids)}:`,
           children: u.children.map(ref),
           childrenGroup: childrenGroup.has(u.id) ? groupLabel(childrenGroup.get(u.id)!) : null,
         };
@@ -297,9 +310,9 @@ export function buildBookData(opts: {
   const items: (ChronoItem & { key: number })[] = [];
   for (const p of persons) {
     if (p.birthDate)
-      items.push({ key: storedKey(p.birthDate), when: longDate(p.birthDate), text: `Nasce ${fullName(p)}${p.birthPlace ? `, em ${p.birthPlace}` : ""}.`, ref: ref(p.id) });
+      items.push({ key: storedKey(p.birthDate), when: longDate(p.birthDate), text: `Nasce ${fullName(p)}${p.birthPlace ? `, ${inPlace(p.birthPlace)}` : ""}.`, ref: ref(p.id) });
     if (p.deathDate)
-      items.push({ key: storedKey(p.deathDate), when: longDate(p.deathDate), text: `Falece ${fullName(p)}${p.deathPlace ? `, em ${p.deathPlace}` : ""}.`, ref: ref(p.id) });
+      items.push({ key: storedKey(p.deathDate), when: longDate(p.deathDate), text: `Falece ${fullName(p)}${p.deathPlace ? `, ${inPlace(p.deathPlace)}` : ""}.`, ref: ref(p.id) });
   }
   // o mesmo casamento/divórcio contado nas notas dos dois cônjuges só entra uma vez (mesmo que as datas
   // registadas não coincidam: o texto de cada um já conta as duas versões)
@@ -403,6 +416,16 @@ const groupLabel = (key: string) => `g-${key.replace(/[^A-Za-z0-9-]/g, "-")}`;
 function childWord(kids: Person[]) {
   if (kids.length !== 1) return "Filhos";
   return kids[0].gender === "female" ? "Filha" : kids[0].gender === "male" ? "Filho" : "Filho(a)";
+}
+
+const COUNT = ["", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze"];
+
+/** "um filho", "uma filha", "duas filhas", "três filhos", "15 filhos". */
+function kidsCount(kids: Person[]) {
+  const girls = kids.every((k) => k.gender === "female");
+  const n = kids.length;
+  const word = n === 1 ? (girls ? "uma" : "um") : n === 2 ? (girls ? "duas" : "dois") : (COUNT[n] ?? String(n));
+  return `${word} ${girls ? "filha" : "filho"}${n === 1 ? "" : "s"}`;
 }
 
 function lifespan(p: Person) {

@@ -83,7 +83,7 @@ export const TEMPLATE = String.raw`
 Este livro reúne o que a família registou na árvore até à data desta edição. As pessoas estão
 organizadas por gerações, dos antepassados mais antigos aos mais novos. Dentro de cada geração, os
 irmãos aparecem juntos, debaixo do nome dos pais, e quem casou para a família aparece logo a seguir
-ao cônjuge.
+ao marido ou à mulher.
 
 Os números entre parênteses indicam a página onde cada pessoa está descrita. No fim estão a
 cronologia, os lugares por onde a família passou e o índice de nomes.
@@ -95,24 +95,26 @@ cronologia, os lugares por onde a família passou e o índice de nomes.
 
 // ---------- pessoas ----------
 #let entry(e) = {
-  let lines = e.sentences
+  // um parágrafo corrido: "Filho de … Nasceu … e faleceu … Casou com …, com quem teve dois filhos: …"
+  let lines = ()
   if e.parents.len() > 0 {
     lines.push([#e.parentsWord #names(e.parents.map(pref)).])
   }
+  lines += e.sentences
   for u in e.unions {
     let kids = if u.children.len() == 0 { none } else if u.childrenGroup != none {
       [#names(u.children.map(c => c.name))#small[~(p.~#pg(u.childrenGroup))]]
     } else { names(u.children.map(pref)) }
     if u.partner != none {
-      lines.push([Cônjuge: #pref(u.partner)#if kids != none [. #u.childrenWord: #kids].])
+      lines.push([#u.partnerWord #pref(u.partner)#if kids != none [, #u.childrenWord #kids].])
     } else if kids != none {
-      lines.push([#u.childrenWord: #kids.])
+      lines.push([#u.childrenWord #kids.])
     }
   }
   let body = {
     [#heading(level: 3)[#e.name#if e.lifespan != "" [#h(0.5em)#text(size: 0.78em, weight: "regular", fill: muted)[#e.lifespan]]]#label("p-" + e.id)]
     if lines.len() > 0 {
-      block(below: 0.9em, text(size: 9.8pt, fill: ink, lines.join(linebreak())))
+      block(below: 0.9em, text(size: 9.8pt, fill: ink, lines.join([ ])))
     }
     for s in e.story {
       par(s)
